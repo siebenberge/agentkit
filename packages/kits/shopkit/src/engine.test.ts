@@ -272,6 +272,19 @@ describe('catalog', () => {
   });
 });
 
+describe('stock of untracked variants', () => {
+  it('sets the stock of a variant that does not track it', async () => {
+    const { shop, products, variant } = await setup();
+
+    const updated = await shop.setStock({
+      variantId: variant(products.book),
+      stock: 12,
+    });
+
+    expect(updated.stock).toBe(12);
+  });
+});
+
 describe('cart', () => {
   it('adds, merges and removes items within stock', async () => {
     const { shop, products, variant } = await setup();
@@ -2329,5 +2342,121 @@ describe('pickup / delivery day', () => {
     });
 
     expect(placed.order.fulfillmentWindow).toBe('06:00–11:00');
+  });
+});
+
+describe('edge cases of payments, agents and refunds', () => {
+  it('reports a second online payment of a paid order for a refund', async () => {
+    const errors: string[] = [];
+    const { shop, products, variant, readyCart, webhook, fake } = await setup({
+      logger: {
+        info: () => undefined,
+        error: (_obj, msg) => {
+          errors.push(msg);
+        },
+      },
+    });
+    const cart = await readyCart([
+      { variantId: variant(products.book), quantity: 1 },
+    ]);
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'online',
+      urls,
+    });
+
+    // a second tab opens another payment page of the same order
+    await shop.payOrder({ orderId: order.id, urls });
+
+    const [first, second] = fake.pages;
+    const paid = (page: typeof first, transactionId: string) =>
+      webhook([
+        {
+          type: 'payment.succeeded',
+          referenceId: page!.referenceId,
+          transactionId,
+          amount: order.amountDue,
+          currency: 'CHF',
+        },
+      ]);
+
+    await paid(first, 'tx_1');
+    await paid(first, 'tx_1'); // redelivered: nothing to report
+    expect(errors).toEqual([]);
+
+    await paid(second, 'tx_2');
+    expect(errors).toEqual(['shop: order paid twice – refund the second payment']);
+    expect((await shop.getOrder(order.id))?.providerTransactionId).toBe('tx_1');
+  });
+
+  it('does not hand the cart of an expired placeOrder to the storefront', async () => {
+    const { shop, clock } = await setup();
+    const placed = await shop.placeOrder({
+      customerExternalId: 'user_1',
+      email: 'anna@example.ch',
+      items: [{ sku: 'BOOK', quantity: 1 }],
+      shippingRateId: 'pickup',
+      paymentMethod: 'online',
+      urls,
+    });
+
+    expect(placed.payment.status).toBe('payment_page');
+    expect(placed.order.cartId).toBeNull();
+
+    clock.now = new Date(clock.now.getTime() + 25 * HOUR);
+    expect((await shop.runDue()).expiredOrders).toBe(1);
+    expect(await shop.findCustomerCart('user_1')).toBeNull();
+  });
+
+  it('gives each bought gift card its balance back when a refund is refused', async () => {
+    const { shop, products, variant, readyCart, payOnline, fake, events } =
+      await setup();
+    const cart = await readyCart(
+      [{ variantId: variant(products.voucher), quantity: 2 }],
+      { shippingRateId: null },
+    );
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'online',
+      urls,
+    });
+
+    await payOnline(order.id, order.amountDue);
+
+    const cards = events.flatMap((event) =>
+      event.type === 'gift_card.issued' ? [event.giftCard] : [],
+    );
+
+    expect(cards).toHaveLength(2);
+
+    // CHF 30 of the first card are spent elsewhere
+    const other = await readyCart(
+      [{ variantId: variant(products.book), quantity: 1 }],
+      { shippingRateId: 'pickup' },
+    );
+
+    await shop.checkout({
+      token: other.token,
+      paymentMethod: 'invoice',
+      giftCardCodes: [cards[0]!.code],
+    });
+
+    const balances = async () =>
+      Promise.all(
+        cards.map(
+          async (card) =>
+            (await shop.getGiftCardBalance(card.code))?.balance ?? 0,
+        ),
+      );
+    const before = await balances();
+
+    expect(before).toEqual([1_100, 5_000]);
+
+    fake.state.failRefund = true;
+
+    await expect(
+      shop.refundOrder({ orderId: order.id, amount: 6_100 }),
+    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    expect(await balances()).toEqual(before);
   });
 });

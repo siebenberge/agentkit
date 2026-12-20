@@ -51,7 +51,11 @@ function decode(text: string) {
           ? parseInt(entity.slice(2), 16)
           : parseInt(entity.slice(1), 10);
 
-      return Number.isFinite(code) ? String.fromCodePoint(code) : match;
+      // an invalid code point (e.g. `&#99999999;`) stays as written instead
+      // of failing the whole file
+      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+        ? String.fromCodePoint(code)
+        : match;
     }
 
     return ENTITIES[entity] ?? match;

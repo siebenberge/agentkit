@@ -55,7 +55,8 @@ export type ChargeResult =
       /**
        * `true` when the request was refused before anything was charged
        * (credentials, rate limit, host unreachable). Otherwise the charge may
-       * have gone through (timeout, 5xx).
+       * have gone through (timeout, 5xx): the engine waits 6 hours (for its
+       * webhook) instead of 1 before it charges again.
        */
       notCharged?: boolean;
     };
