@@ -2385,7 +2385,9 @@ describe('edge cases of payments, agents and refunds', () => {
     expect(errors).toEqual([]);
 
     await paid(second, 'tx_2');
-    expect(errors).toEqual(['shop: order paid twice – refund the second payment']);
+    expect(errors).toEqual([
+      'shop: order paid twice – refund the second payment',
+    ]);
     expect((await shop.getOrder(order.id))?.providerTransactionId).toBe('tx_1');
   });
 
