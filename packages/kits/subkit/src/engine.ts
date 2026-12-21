@@ -55,6 +55,8 @@ export type LineContext = {
   kind: 'subscription' | 'unused_time' | 'remaining_time';
   plan: Plan;
   interval: BillingInterval;
+  /** Units (seats) of the subscription the line is for; `1` without seats. */
+  quantity: number;
 };
 
 /** What a promotion code would give – for the checkout before subscribing. */
@@ -306,6 +308,28 @@ function randomCode(length = 8) {
   ).join('');
 }
 
+/** Units (seats) of a subscription; `1` for rows written before 0.7. */
+function quantityOf(subscription: Pick<Subscription, 'quantity'>) {
+  return subscription.quantity ?? 1;
+}
+
+/** What one period of the subscription costs before discounts. */
+function periodAmount(subscription: Subscription) {
+  return subscription.unitAmount * quantityOf(subscription);
+}
+
+/** `quantity` given by the app: a whole number from 1. */
+function checkQuantity(quantity: number) {
+  if (!Number.isSafeInteger(quantity) || quantity < 1) {
+    throw new SubscriptionError(
+      'INVALID_STATE',
+      'quantity must be a whole number from 1',
+    );
+  }
+
+  return quantity;
+}
+
 /** Off `base` (one period, or its prorated share) by the discount. */
 function discountOff(discount: SubscriptionDiscount, base: number) {
   if (base <= 0) return 0;
@@ -368,14 +392,18 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     options.invoices?.formatLine ??
     ((ctx: LineContext) => {
       const period = ctx.interval === 'year' ? 'yearly' : 'monthly';
+      const name =
+        ctx.quantity === 1
+          ? ctx.plan.name
+          : `${ctx.quantity} × ${ctx.plan.name}`;
 
       switch (ctx.kind) {
         case 'subscription':
-          return `${ctx.plan.name} (${period})`;
+          return `${name} (${period})`;
         case 'unused_time':
-          return `Unused time on ${ctx.plan.name} (${period})`;
+          return `Unused time on ${name} (${period})`;
         case 'remaining_time':
-          return `Remaining time on ${ctx.plan.name} (${period})`;
+          return `Remaining time on ${name} (${period})`;
       }
     });
 
@@ -563,17 +591,24 @@ export function createSubscriptions(options: SubscriptionsOptions) {
   function subscriptionLine(
     plan: Plan,
     interval: BillingInterval,
-    amount: number,
+    unitAmount: number,
+    quantity: number,
     periodStart: Date,
     periodEnd: Date,
   ): InvoiceLine {
     return {
-      description: formatLine({ kind: 'subscription', plan, interval }),
-      amount,
+      description: formatLine({
+        kind: 'subscription',
+        plan,
+        interval,
+        quantity,
+      }),
+      amount: unitAmount * quantity,
       planId: plan.id,
       interval,
       periodStart: periodStart.toISOString(),
       periodEnd: periodEnd.toISOString(),
+      ...(quantity === 1 ? {} : { quantity, unitAmount }),
     };
   }
 
@@ -613,9 +648,17 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     price: PlanPrice,
     periodStart: Date,
     periodEnd: Date,
+    quantity: number,
   ) {
     const lines = [
-      subscriptionLine(plan, interval, price.amount, periodStart, periodEnd),
+      subscriptionLine(
+        plan,
+        interval,
+        price.amount,
+        quantity,
+        periodStart,
+        periodEnd,
+      ),
     ];
 
     if (!discount || discount.periodsLeft === 0) {
@@ -628,7 +671,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       interval,
       price.currency,
     );
-    const off = applies ? discountOff(discount, price.amount) : 0;
+    const off = applies ? discountOff(discount, price.amount * quantity) : 0;
 
     if (off > 0) {
       lines.push(
@@ -703,11 +746,12 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         subscription.currency,
       )
     ) {
-      return subscription.unitAmount;
+      return periodAmount(subscription);
     }
 
     return (
-      subscription.unitAmount - discountOff(discount, subscription.unitAmount)
+      periodAmount(subscription) -
+      discountOff(discount, periodAmount(subscription))
     );
   }
 
@@ -1502,7 +1546,10 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     promotionCode?: string;
     /** A coupon the app applies itself – never customer input. */
     couponId?: string;
+    /** Units (seats) billed per period, default 1 – set by the app. */
+    quantity?: number;
   }): Promise<SubscribeResult> {
+    const quantity = checkQuantity(params.quantity ?? 1);
     const customer = await requireCustomer(params.externalId);
     const { plan, price } = requirePrice(params.planId, params.interval);
 
@@ -1556,6 +1603,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
           price,
           date,
           periodEnd,
+          quantity,
         );
 
     const status: SubscriptionStatus = !isInvoice
@@ -1595,6 +1643,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         collectionMethod: params.collectionMethod,
         currency: price.currency,
         unitAmount: price.amount,
+        quantity,
         paymentMethodId: null,
         // paid periods start at the trial end, else now
         billingAnchor: trialEnd ?? date,
@@ -1608,6 +1657,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         lockedAt: null,
         scheduledPlanId: null,
         scheduledInterval: null,
+        scheduledQuantity: null,
         discount: first ? first.discount : redeemed,
         createdAt: date,
         updatedAt: date,
@@ -1658,6 +1708,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
               kind: 'subscription',
               plan,
               interval: params.interval,
+              quantity,
             }),
         urls: params.urls,
       });
@@ -1726,6 +1777,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
             kind: 'subscription',
             plan,
             interval: subscription.interval,
+            quantity: quantityOf(subscription),
           }),
       urls: params.urls,
     });
@@ -1823,17 +1875,25 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     externalId: string;
     planId: string;
     interval: BillingInterval;
+    /** Units (seats) from now on; default: as now. Set by the app. */
+    quantity?: number;
   }): Promise<ChangePlanResult> {
     const { customer, subscription } = await requireLiveSubscription(
       params.externalId,
     );
     const date = now();
+    const oldQuantity = quantityOf(subscription);
+    const quantity =
+      params.quantity === undefined
+        ? oldQuantity
+        : checkQuantity(params.quantity);
 
     const basePatch: Partial<Subscription> = {
       cancelAtPeriodEnd: false,
       canceledAt: null,
       scheduledPlanId: null,
       scheduledInterval: null,
+      scheduledQuantity: null,
       updatedAt: date,
     };
 
@@ -1841,7 +1901,8 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     // while overdue, and when the plan is not sold any more)
     if (
       subscription.planId === params.planId &&
-      subscription.interval === params.interval
+      subscription.interval === params.interval &&
+      quantity === oldQuantity
     ) {
       const updated = await updateSubscription(subscription, basePatch);
 
@@ -1866,6 +1927,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         planId: plan.id,
         interval: params.interval,
         unitAmount: price.amount,
+        quantity,
         currency: price.currency,
         // a reminder already sent named the old amount: the next run sends
         // one with the new amount
@@ -1886,9 +1948,17 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       );
     }
 
+    // the same plan keeps the price it was bought at (more seats of it)
+    const samePrice =
+      subscription.planId === plan.id &&
+      subscription.interval === params.interval;
+    const unitAmount = samePrice ? subscription.unitAmount : price.amount;
+    const newPrice: PlanPrice = samePrice
+      ? { ...price, amount: unitAmount, currency: subscription.currency }
+      : price;
     const isUpgrade =
-      yearlyValue(price.amount, params.interval) >
-      yearlyValue(subscription.unitAmount, subscription.interval);
+      yearlyValue(unitAmount * quantity, params.interval) >
+      yearlyValue(periodAmount(subscription), subscription.interval);
     const toShorterInterval =
       subscription.interval === 'year' && params.interval === 'month';
 
@@ -1897,6 +1967,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         ...basePatch,
         scheduledPlanId: plan.id,
         scheduledInterval: params.interval,
+        scheduledQuantity: quantity === oldQuantity ? null : quantity,
       });
 
       await emit([{ type: 'subscription.updated', subscription: updated }]);
@@ -1918,9 +1989,11 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     // the credit gives back what the rest of the period was paid at: with
     // the discount when the period was invoiced with it
     const paidOff = discount?.currentPeriod
-      ? discountOff(discount, subscription.unitAmount)
+      ? discountOff(discount, periodAmount(subscription))
       : 0;
-    const credit = Math.round((subscription.unitAmount - paidOff) * fraction);
+    const credit = Math.round(
+      (periodAmount(subscription) - paidOff) * fraction,
+    );
     const intervalChanged = subscription.interval !== params.interval;
 
     const periodStart = intervalChanged
@@ -1936,6 +2009,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
           kind: 'unused_time',
           plan: currentPlan,
           interval: subscription.interval,
+          quantity: oldQuantity,
         }),
         amount: -credit,
         planId: currentPlan.id,
@@ -1953,9 +2027,10 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         discount,
         plan,
         params.interval,
-        price,
+        newPrice,
         periodStart,
         periodEnd,
+        quantity,
       );
 
       lines.push(...period.lines);
@@ -1976,8 +2051,9 @@ export function createSubscriptions(options: SubscriptionsOptions) {
           kind: 'remaining_time',
           plan,
           interval: params.interval,
+          quantity,
         }),
-        amount: Math.round(price.amount * fraction),
+        amount: Math.round(unitAmount * quantity * fraction),
         planId: plan.id,
         interval: params.interval,
         periodStart: date.toISOString(),
@@ -1992,7 +2068,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         discountAppliesTo(discount, plan.id, params.interval, price.currency);
       const off =
         applies && discount
-          ? Math.round(discountOff(discount, price.amount) * fraction)
+          ? Math.round(discountOff(discount, unitAmount * quantity) * fraction)
           : 0;
 
       if (off > 0 && discount) {
@@ -2008,8 +2084,9 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       ...basePatch,
       planId: plan.id,
       interval: params.interval,
-      unitAmount: price.amount,
-      currency: price.currency,
+      unitAmount,
+      quantity,
+      currency: newPrice.currency,
       discount: nextDiscount,
       ...(intervalChanged
         ? {
@@ -2248,6 +2325,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       canceledAt: date,
       scheduledPlanId: null,
       scheduledInterval: null,
+      scheduledQuantity: null,
     });
 
     await emit([
@@ -2313,6 +2391,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         cancelAtPeriodEnd: false,
         scheduledPlanId: null,
         scheduledInterval: null,
+        scheduledQuantity: null,
       },
       end.unchangedSince,
     );
@@ -4031,6 +4110,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       periodEnd: subscription.currentPeriodEnd,
       reason: 'renewal',
     });
+    const quantity = subscription.scheduledQuantity ?? quantityOf(subscription);
     const reserved = await reserveInvoice();
     const period = periodInvoiceLines(
       subscription.discount,
@@ -4039,6 +4119,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       price,
       periodStart,
       periodEnd,
+      quantity,
     );
 
     const result = await withTransaction(async (tx) => {
@@ -4055,12 +4136,14 @@ export function createSubscriptions(options: SubscriptionsOptions) {
           planId,
           interval,
           unitAmount: price.amount,
+          quantity,
           currency: price.currency,
           billingAnchor: anchor,
           currentPeriodStart: periodStart,
           currentPeriodEnd: periodEnd,
           scheduledPlanId: null,
           scheduledInterval: null,
+          scheduledQuantity: null,
           discount: period.discount,
           updatedAt: nextUpdatedAt(subscription),
         },

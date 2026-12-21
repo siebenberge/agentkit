@@ -172,6 +172,7 @@ subscribe(params: {
   urls: RedirectUrls;
   promotionCode?: string; // a code the customer typed
   couponId?: string;      // a coupon your app applies – never customer input
+  quantity?: number;      // seats billed per period, default 1 – set by your app
 }): Promise<SubscribeResult>
 
 type RedirectUrls = { successUrl: string; cancelUrl: string; failedUrl?: string };
@@ -189,6 +190,12 @@ type SubscribeResult =
   `invoice` is the open first invoice (`null` for a trial).
 
 Earlier unfinished checkouts of the customer expire.
+
+With `quantity` (seats, users, members – a whole number from 1, else
+`INVALID_STATE`) a period costs the plan's price × `quantity`; the line
+reads `3 × Pro (monthly)` and carries `quantity` and `unitAmount`. A
+coupon's `amountOff` is taken off the whole period, `percentOff` off every
+seat.
 
 With `promotionCode` or `couponId` (not both) the subscription starts with
 the coupon: the first invoice gets its discount line (after a trial: the
@@ -224,6 +231,7 @@ changePlan(params: {
   externalId: string;
   planId: string;
   interval: 'month' | 'year';
+  quantity?: number; // seats from now on; default: as now
 }): Promise<ChangePlanResult>
 
 type ChangePlanResult =
@@ -234,14 +242,18 @@ type ChangePlanResult =
 
 Upgrades apply now with a prorated charge (card) or invoice; downgrades and
 year → month switches are scheduled for the period end; the current plan
-withdraws a scheduled change or cancellation. Rules:
+withdraws a scheduled change or cancellation. `quantity` changes the
+seats, also of the same plan: more seats are an upgrade (prorated now, the
+plan keeps the price it was bought at), fewer seats are scheduled
+(`scheduledQuantity`) and billed from the next period. Call it when your
+app's seat count changes (members added, users removed). Rules:
 [concepts – plan changes](concepts.md#plan-changes-and-proration).
 
 | Error | When |
 |---|---|
 | `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION` | No customer / no live subscription |
 | `PLAN_NOT_FOUND`, `PLAN_NOT_PURCHASABLE` | Target plan unknown, without that price, or hidden |
-| `INVALID_STATE` | `past_due` or `unpaid` |
+| `INVALID_STATE` | `past_due` or `unpaid`, or `quantity` not a whole number from 1 |
 | `BUSY` | Changed concurrently, an upgrade charge is still running, or the renewal is due |
 | `PAYMENT_METHOD_REQUIRED` | Card upgrade without an active payment method |
 | `PAYMENT_FAILED` | The upgrade charge was declined (old plan kept) |

@@ -30,7 +30,12 @@ export type BillingSubscriptionDto = {
   status: SubscriptionStatus;
   collectionMethod: CollectionMethod;
   currency: string;
+  /** Price of one seat per period. */
   unitAmount: number;
+  /** Seats billed per period. */
+  quantity: number;
+  /** Fewer seats from the end of the period. */
+  scheduledQuantity: number | null;
   currentPeriodStart: string;
   currentPeriodEnd: string;
   trialEnd: string | null;

@@ -182,8 +182,13 @@ export type Subscription = {
   status: SubscriptionStatus;
   collectionMethod: CollectionMethod;
   currency: string;
-  /** Price of the current period (snapshot, plan price changes do not touch it). */
+  /**
+   * Price of one unit (seat) per period (snapshot, plan price changes do
+   * not touch it). A period costs `unitAmount` × `quantity`.
+   */
   unitAmount: number;
+  /** Units (seats) billed per period; missing in rows before 0.7 = `1`. */
+  quantity: number;
   paymentMethodId: string | null;
   /** Periods are anchored here so month ends do not drift (31. → 28. → 31.). */
   billingAnchor: Date;
@@ -203,6 +208,8 @@ export type Subscription = {
   /** Downgrades / interval changes that apply at the end of the period. */
   scheduledPlanId: string | null;
   scheduledInterval: BillingInterval | null;
+  /** Fewer seats from the end of the period; `null` (or missing) otherwise. */
+  scheduledQuantity: number | null;
   /**
    * Coupon of the subscription while it discounts periods; `null` (or
    * missing in rows written before 0.3) otherwise.

@@ -1045,9 +1045,11 @@ function ChangePlanDialog(props: {
   if (!price) return null;
 
   const { subscription } = props;
+  // seats stay as they are: the period costs the plan's price per seat
+  const quantity = subscription.quantity ?? 1;
   const values = {
     amount: formatMoney(
-      grossAmount(price.amount, props.tax),
+      grossAmount(price.amount * quantity, props.tax),
       price.currency,
       props.locale,
     ),
@@ -1058,8 +1060,8 @@ function ChangePlanDialog(props: {
   // mirrors the engine: upgrades apply now (prorated), the rest at period end
   const immediate =
     subscription.status === 'trialing' ||
-    (yearly(price.amount, props.interval) >
-      yearly(subscription.unitAmount, subscription.interval) &&
+    (yearly(price.amount * quantity, props.interval) >
+      yearly(subscription.unitAmount * quantity, subscription.interval) &&
       !(subscription.interval === 'year' && props.interval === 'month'));
 
   const description = !immediate
