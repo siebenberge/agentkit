@@ -101,8 +101,9 @@ supports CHF and EUR only.
 A plan without a price for an interval cannot be bought for that interval
 (`PLAN_NOT_PURCHASABLE`); a plan without any price is a free plan.
 
-A subscription stores the price it was bought at (`unitAmount`,
-`currency`). Changing a price in your config only affects new subscriptions
+A subscription stores the price it was bought at (`unitAmount`, per seat,
+`currency`). Prices are per seat: `subscribe({ quantity })` and
+`changePlan({ quantity })` set how many are billed. Changing a price in your config only affects new subscriptions
 and scheduled plan or interval changes – running subscriptions renew at
 their old price.
 
@@ -257,7 +258,9 @@ is derived from the number ([emails and invoices](emails-invoices.md)).
 
 ### Line texts (`formatLine`)
 
-`LineContext` is `{ kind, plan, interval }`:
+`LineContext` is `{ kind, plan, interval, quantity }` (`quantity`: the
+subscription's seats, `1` without seats – the default text then starts with
+`3 × `):
 
 | `kind` | Default text | Used for |
 |---|---|---|

@@ -28,8 +28,9 @@ foreign key is `restrict`).
 
 A customer has at most one live subscription (`LIVE_STATUSES`). It stores
 plan, interval, collection method, the price it was bought at
-(`unitAmount`, `currency`), the current period, the trial end, a scheduled
-change and the cancellation. `subscribe()` refuses a second one
+(`unitAmount` per seat, `currency`), the seats (`quantity`, default 1), the
+current period, the trial end, a scheduled change and the cancellation. A
+period costs `unitAmount × quantity`. `subscribe()` refuses a second one
 (`SUBSCRIPTION_EXISTS`); a plan change goes through `changePlan()`.
 
 ### Statuses
@@ -128,8 +129,10 @@ of the prices (monthly price × 12 against the yearly price):
 
 Proration is by time: `fraction` = share of the current period left.
 
-- Same interval: a credit line of `−unitAmount × fraction` for the old plan
-  and a line of `price × fraction` for the new one; the period stays.
+- Same interval: a credit line of `−unitAmount × quantity × fraction` for
+  the old plan and a line of `price × quantity × fraction` for the new one;
+  the period stays. More seats of the same plan work the same way (2 seats
+  more for half the period: one seat-period).
 - Other interval (month → year): the credit line plus the full new price;
   the new period starts now.
 
@@ -275,7 +278,8 @@ Every invoice belongs to a customer and usually to a subscription. Amounts
 are in minor units: `subtotal` (net), `tax`, `total`, `taxRateBps`, and
 `lines` (`description`, `amount`, `planId`, `interval`, `periodStart`,
 `periodEnd` – credit lines are negative; usage lines also `usage`,
-`quantity`, `unitAmount`). `billingKey` is unique and makes
+`quantity`, `unitAmount`; a period line of several seats `quantity` and
+`unitAmount`). `billingKey` is unique and makes
 creation idempotent (`<subscriptionId>:create`,
 `<subscriptionId>:cycle:<periodStart>`, `<subscriptionId>:update:<time>`,
 `<subscriptionId>:final`).

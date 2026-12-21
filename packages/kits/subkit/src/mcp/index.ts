@@ -180,13 +180,18 @@ export function subscriptionTools(subscriptions: Subscriptions): McpTool[] {
       name: 'change_plan',
       title: 'Change plan',
       description:
-        "Move a customer's subscription to another plan or interval. Upgrades take effect now with a prorated charge (or invoice); downgrades are scheduled for the end of the period. Confirm with the user first.",
+        "Move a customer's subscription to another plan or interval, or change its seats (quantity). Upgrades and more seats take effect now with a prorated charge (or invoice); downgrades and fewer seats are scheduled for the end of the period. Confirm with the user first.",
       inputSchema: {
         type: 'object',
         properties: {
           externalId,
           planId: { type: 'string', description: 'Id from list_plans.' },
           interval: { type: 'string', enum: INTERVALS },
+          quantity: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Seats from now on; omit to keep them.',
+          },
         },
         required: ['externalId', 'planId', 'interval'],
         additionalProperties: false,
@@ -201,6 +206,9 @@ export function subscriptionTools(subscriptions: Subscriptions): McpTool[] {
           externalId: requiredString(args, 'externalId'),
           planId: requiredString(args, 'planId'),
           interval: requiredOneOf(args, 'interval', INTERVALS),
+          quantity:
+            optionalInteger(args, 'quantity', { min: 1, max: 1_000_000 }) ??
+            undefined,
         }),
     },
     {

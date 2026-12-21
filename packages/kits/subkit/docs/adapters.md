@@ -40,8 +40,9 @@ delete: the engine never deletes rows.
 Rows come back with `Date` objects for dates, `null` (not `undefined`) for
 empty fields, and `address` / `lines` / `discount` / `refunds` as plain objects and
 arrays. A subscription row stored without `discount` (before 0.3) is read
-as no discount, one without `trialReminderAt` (before 0.4) as not reminded, an invoice
-without `refundedTotal` / `refunds` (before 0.6) as not refunded.
+as no discount, one without `trialReminderAt` (before 0.4) as not reminded,
+one without `quantity` (before 0.7) as one seat, an invoice without
+`refundedTotal` / `refunds` (before 0.6) as not refunded.
 
 ### `Where` and operators
 
@@ -201,7 +202,8 @@ All ids are `text` (the engine's ids), dates `timestamptz`, amounts
 | `status` | text | [Status](concepts.md#statuses); index with `current_period_end` |
 | `collection_method` | text | `charge_automatically` / `send_invoice` |
 | `currency` | text | |
-| `unit_amount` | integer | Price of a period, as bought |
+| `unit_amount` | integer | Price of one seat per period, as bought |
+| `quantity` | integer, default 1 | Seats billed per period (0.7) |
 | `payment_method_id` | text, null, FK → payment methods (set null) | |
 | `billing_anchor` | timestamptz | Periods are counted from here |
 | `current_period_start`, `current_period_end` | timestamptz | |
@@ -210,6 +212,7 @@ All ids are `text` (the engine's ids), dates `timestamptz`, amounts
 | `cancel_at_period_end` | boolean | |
 | `canceled_at`, `ended_at`, `locked_at` | timestamptz, null | Cancellation, end, dunning lock |
 | `scheduled_plan_id`, `scheduled_interval` | text, null | Change at the period end |
+| `scheduled_quantity` | integer, null | Fewer seats from the period end (0.7) |
 | `discount` | jsonb, null | `SubscriptionDiscount`: snapshot of the coupon, periods left (0.3) |
 | `created_at`, `updated_at` | timestamptz | `updated_at` is the compare-and-set version |
 

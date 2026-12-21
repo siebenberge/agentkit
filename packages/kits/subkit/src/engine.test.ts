@@ -3287,3 +3287,139 @@ describe('refunds', () => {
     expect(ctx.database.tables.invoice[0]!.refundedTotal).toBe(700);
   });
 });
+
+describe('seats', () => {
+  async function subscribeSeats(ctx: ReturnType<typeof setup>, quantity = 3) {
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+      quantity,
+    });
+
+    if (result.type !== 'subscribed') throw new Error('expected subscribed');
+
+    return result;
+  }
+
+  it('bills the price per seat', async () => {
+    const ctx = setup();
+    const { subscription, invoice } = await subscribeSeats(ctx);
+
+    expect(subscription).toMatchObject({ unitAmount: 1000, quantity: 3 });
+    expect(invoice).toMatchObject({ total: 3000 });
+    expect(invoice!.lines[0]).toMatchObject({
+      description: '3 × Basic (monthly)',
+      amount: 3000,
+      quantity: 3,
+      unitAmount: 1000,
+    });
+
+    await expect(
+      ctx.subs.subscribe({
+        externalId: 'acc_2',
+        planId: 'basic',
+        interval: 'month',
+        collectionMethod: 'send_invoice',
+        urls,
+        quantity: 0,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+  });
+
+  it('adds seats now (prorated) and removes them at the period end', async () => {
+    const ctx = setup();
+    const { invoice } = await subscribeSeats(ctx);
+
+    await ctx.subs.markInvoicePaid({ invoiceId: invoice!.id });
+    ctx.advance(14);
+
+    const more = await ctx.subs.changePlan({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      quantity: 5,
+    });
+
+    expect(more.type).toBe('changed');
+    if (more.type !== 'changed') return;
+
+    const [unused, remaining] = more.invoice!.lines;
+
+    expect(unused!.description).toBe('Unused time on 3 × Basic (monthly)');
+    expect(remaining!.description).toBe(
+      'Remaining time on 5 × Basic (monthly)',
+    );
+    // two seats for the half of February that is left
+    expect(remaining!.amount + unused!.amount).toBe(1000);
+    expect(more.subscription).toMatchObject({ quantity: 5, unitAmount: 1000 });
+
+    // the same seats again: nothing to do
+    expect(
+      (
+        await ctx.subs.changePlan({
+          externalId: 'acc_1',
+          planId: 'basic',
+          interval: 'month',
+        })
+      ).type,
+    ).toBe('unchanged');
+
+    const fewer = await ctx.subs.changePlan({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      quantity: 2,
+    });
+
+    expect(fewer.type).toBe('scheduled');
+    expect(fewer.subscription).toMatchObject({
+      quantity: 5,
+      scheduledQuantity: 2,
+    });
+
+    await ctx.subs.markInvoicePaid({ invoiceId: more.invoice!.id });
+    ctx.advance(14);
+    await ctx.subs.runDue();
+
+    const renewed = ctx.database.tables.subscription[0]!;
+    const cycle = ctx.database.tables.invoice.find(
+      (entry) => entry.reason === 'subscription_cycle',
+    );
+
+    expect(renewed).toMatchObject({ quantity: 2, scheduledQuantity: null });
+    expect(cycle).toMatchObject({ total: 2000 });
+  });
+
+  it('renews a subscription stored before 0.7 as one seat', async () => {
+    const ctx = setup();
+    const { invoice } = await subscribeSeats(ctx, 1);
+
+    await ctx.subs.markInvoicePaid({ invoiceId: invoice!.id });
+
+    const row = ctx.database.tables.subscription[0]! as unknown as Record<
+      string,
+      unknown
+    >;
+
+    delete row.quantity;
+    delete row.scheduledQuantity;
+    ctx.advance(29);
+    await ctx.subs.runDue();
+
+    const cycle = ctx.database.tables.invoice.find(
+      (entry) => entry.reason === 'subscription_cycle',
+    );
+
+    expect(cycle).toMatchObject({ total: 1000 });
+    expect(cycle!.lines[0]!.description).toBe('Basic (monthly)');
+  });
+});

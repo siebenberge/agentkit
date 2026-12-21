@@ -559,6 +559,8 @@ function subscriptionDto(
     collectionMethod: subscription.collectionMethod,
     currency: subscription.currency,
     unitAmount: subscription.unitAmount,
+    quantity: subscription.quantity ?? 1,
+    scheduledQuantity: subscription.scheduledQuantity ?? null,
     currentPeriodStart: subscription.currentPeriodStart.toISOString(),
     currentPeriodEnd: subscription.currentPeriodEnd.toISOString(),
     trialEnd: iso(subscription.trialEnd),

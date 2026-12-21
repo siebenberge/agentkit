@@ -66,7 +66,7 @@ cancel immediately.'`.
 | `find_customers` | `email` | yes | |
 | `get_billing` | `externalId` | yes | |
 | `get_invoice` | `externalId`, `invoiceId` | yes | |
-| `change_plan` | `externalId`, `planId`, `interval` | no | destructive, open world |
+| `change_plan` | `externalId`, `planId`, `interval`, `quantity?` | no | destructive, open world |
 | `cancel_subscription` | `externalId`, `immediately?` | no | destructive, idempotent |
 | `resume_subscription` | `externalId` | no | idempotent |
 | `switch_to_invoice` | `externalId` | no | idempotent |
@@ -112,9 +112,10 @@ lines, VAT, total, due date, attempts, last error – or
 
 ### `change_plan`
 
-Input: `externalId`, `planId`, `interval` (`month` / `year`). Runs
-`changePlan()`: upgrades now with a prorated charge of the saved payment
-method (or an invoice), downgrades at the period end. Returns the
+Input: `externalId`, `planId`, `interval` (`month` / `year`), `quantity`
+(seats, optional). Runs `changePlan()`: upgrades and more seats now with a
+prorated charge of the saved payment method (or an invoice), downgrades and
+fewer seats at the period end. Returns the
 `ChangePlanResult` (`type`, `subscription`, `invoice` or `effectiveAt`).
 
 ### `cancel_subscription`

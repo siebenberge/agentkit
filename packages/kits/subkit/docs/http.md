@@ -221,7 +221,8 @@ type BillingOverviewDto = {
 type BillingSubscriptionDto = {
   id: string; planId: string; interval: 'month' | 'year';
   status: SubscriptionStatus; collectionMethod: CollectionMethod;
-  currency: string; unitAmount: number;
+  currency: string; unitAmount: number; // per seat
+  quantity: number; scheduledQuantity: number | null;
   currentPeriodStart: string; currentPeriodEnd: string; trialEnd: string | null;
   cancelAtPeriodEnd: boolean;
   scheduledPlanId: string | null; scheduledInterval: 'month' | 'year' | null;
