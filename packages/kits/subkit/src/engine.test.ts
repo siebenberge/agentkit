@@ -3124,14 +3124,18 @@ describe('usage', () => {
 });
 
 describe('refunds', () => {
-  function withRefunds(fail = false) {
+  function withRefunds(fail: boolean | 'unknown' = false) {
     const refunds: Parameters<NonNullable<PaymentProvider['refund']>>[0][] = [];
     const ctx = setup();
 
     ctx.provider.refund = (params) => {
       refunds.push(params);
       return fail
-        ? Promise.reject(new Error('HTTP 500'))
+        ? Promise.reject(
+            Object.assign(new Error('HTTP 502'), {
+              outcomeUnknown: fail === 'unknown',
+            }),
+          )
         : Promise.resolve({ refundId: `rf_${refunds.length}` });
     };
 
@@ -3209,7 +3213,11 @@ describe('refunds', () => {
       code: 'INVALID_STATE',
     });
 
-    await ctx.subs.markInvoicePaid({ invoiceId, transactionId: 'bank:1' });
+    // the app's own reference of the booking: never sent to the provider
+    await ctx.subs.markInvoicePaid({
+      invoiceId,
+      transactionId: 'BANK-2026-117',
+    });
     await expect(
       ctx.subs.refundInvoice({ invoiceId, amount: 1200 }),
     ).rejects.toMatchObject({ code: 'REFUND_TOO_HIGH' });
@@ -3247,6 +3255,27 @@ describe('refunds', () => {
     expect(refund).toMatchObject({ method: 'manual', amount: 1000 });
   });
 
+  it('keeps the record when the refund may have gone through', async () => {
+    const { ctx, refunds } = withRefunds('unknown');
+
+    await subscribeWithCard(ctx);
+    const invoice = ctx.database.tables.invoice[0]!;
+
+    await expect(
+      ctx.subs.refundInvoice({ invoiceId: invoice.id }),
+    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    expect(ctx.database.tables.invoice[0]).toMatchObject({
+      refundedTotal: 1000,
+      refunds: [expect.objectContaining({ providerRefundId: null })],
+    });
+
+    // trying again cannot pay it back twice
+    await expect(
+      ctx.subs.refundInvoice({ invoiceId: invoice.id }),
+    ).rejects.toMatchObject({ code: 'REFUND_TOO_HIGH' });
+    expect(refunds).toHaveLength(1);
+  });
+
   it('refunds an invoice stored before 0.6 (no refund fields)', async () => {
     const { ctx } = withRefunds();
 
@@ -3258,12 +3287,14 @@ describe('refunds', () => {
 
     delete row.refundedTotal;
     delete row.refunds;
+    delete row.paidVia;
 
-    const { invoice } = await ctx.subs.refundInvoice({
+    const { invoice, refund } = await ctx.subs.refundInvoice({
       invoiceId: row.id as string,
       amount: 100,
     });
 
+    expect(refund.method).toBe('provider');
     expect(invoice).toMatchObject({ refundedTotal: 100 });
     expect(invoice.refunds).toHaveLength(1);
   });

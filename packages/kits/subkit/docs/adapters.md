@@ -240,6 +240,7 @@ All ids are `text` (the engine's ids), dates `timestamptz`, amounts
 | `last_error` | text, null | Last charge error |
 | `payment_url` | text, null | Online payment link |
 | `provider_transaction_id` | text, null | Paying or pending transaction (`bank:<id>` for bank files) |
+| `paid_via` | text, null | `provider` or `manual` (`markInvoicePaid`, bank files); decides how `refundInvoice` pays back (0.6) |
 | `refunded_total` | integer, default 0 | Paid back so far (`refundInvoice`, 0.6) |
 | `refunds` | jsonb, null | `InvoiceRefund[]` (0.6) |
 | `created_at`, `updated_at` | timestamptz | |

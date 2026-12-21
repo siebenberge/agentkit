@@ -154,6 +154,7 @@ export const billing_invoices = pgTable(
     lastError: text('last_error'),
     paymentUrl: text('payment_url'),
     providerTransactionId: text('provider_transaction_id'),
+    paidVia: text('paid_via').$type<'provider' | 'manual'>(),
     refundedTotal: integer('refunded_total').notNull().default(0),
     refunds: jsonb('refunds').$type<InvoiceRefund[]>(),
     createdAt: timestamptz('created_at').notNull(),
