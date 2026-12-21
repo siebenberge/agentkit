@@ -44,6 +44,7 @@ const invoice: Invoice = {
   lastError: null,
   paymentUrl: null,
   providerTransactionId: null,
+  paidVia: null,
   refundedTotal: 0,
   refunds: [],
   createdAt: new Date('2026-01-01'),
