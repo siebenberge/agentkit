@@ -530,8 +530,9 @@ refundOrder(params: {
 ```
 
 Errors: `INVALID_INPUT` (amount), `ORDER_NOT_FOUND`, `INVALID_STATE` (not
-paid), `REFUND_TOO_HIGH`, `PROVIDER_UNAVAILABLE` (the provider refused; the
-refund was taken back), `BUSY`. Events: `order.refunded`.
+paid), `REFUND_TOO_HIGH`, `PROVIDER_UNAVAILABLE` (the provider refused and the
+refund was taken back, or the outcome is unknown and it stays recorded),
+`BUSY`. Events: `order.refunded`.
 
 ## Payments and jobs
 
