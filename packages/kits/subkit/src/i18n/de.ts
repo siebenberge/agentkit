@@ -39,6 +39,7 @@ export const de = {
       scheduled: 'Der Wechsel gilt ab dem {{date}}.',
       canceled: 'Dein Abo wurde gekündigt.',
       resumed: 'Die Kündigung wurde zurückgenommen.',
+      unpaused: 'Dein Abo läuft wieder.',
       invoiceCollection:
         'Du erhältst künftig eine Rechnung mit QR-Einzahlungsschein.',
     },
@@ -51,7 +52,7 @@ export const de = {
       pastDueTitle: 'Zahlung ausstehend',
       pastDueDescription:
         'Die letzte Zahlung ist nicht eingegangen. Dein Plan bleibt vorerst aktiv – bitte begleiche die offene Rechnung oder hinterlege ein neues Zahlungsmittel.',
-      unpaidTitle: 'Dein Abo ist pausiert',
+      unpaidTitle: 'Dein Plan ist gesperrt',
       unpaidDescription:
         'Die Funktionen deines Plans sind gesperrt, bis die offene Rechnung bezahlt ist. Deine Daten bleiben erhalten.',
       payWithCard: 'Mit Karte oder TWINT bezahlen',
@@ -64,6 +65,10 @@ export const de = {
       renewsOn: '{{amount}} {{interval}} – nächste Abrechnung am {{date}}.',
       trialEndsOn: 'Testphase bis {{date}}, danach {{amount}} {{interval}}.',
       endsOn: 'Gekündigt – dein Plan bleibt bis am {{date}} aktiv.',
+      paused: 'Pausiert – setze das Abo fort, sobald du es wieder brauchst.',
+      pausedUntil: 'Pausiert bis am {{date}}, danach {{amount}} {{interval}}.',
+      pauseScheduled:
+        'Pausiert ab dem {{date}} – bis dahin bleibt dein Plan aktiv.',
       scheduledChange:
         'Ab dem {{date}} wechselst du auf {{plan}} ({{interval}}).',
       discount: 'Gutschein «{{name}}»: {{discount}}, {{duration}}.',
@@ -81,7 +86,8 @@ export const de = {
       active: 'Aktiv',
       trialing: 'Testphase',
       past_due: 'Zahlung ausstehend',
-      unpaid: 'Pausiert',
+      unpaid: 'Gesperrt',
+      paused: 'Pausiert',
       canceled: 'Beendet',
       incomplete: 'Unvollständig',
       incomplete_expired: 'Abgelaufen',
@@ -90,6 +96,8 @@ export const de = {
     actions: {
       keepPlan: 'Wechsel zurücknehmen',
       resume: 'Kündigung zurücknehmen',
+      unpause: 'Abo fortsetzen',
+      keepRunning: 'Pause zurücknehmen',
       cancel: 'Abo kündigen',
       back: 'Zurück',
       close: 'Schliessen',
@@ -254,6 +262,13 @@ export const de = {
       body: 'Wir haben dir {{amount}} für dein {{productName}}-Abo zurückerstattet. Je nach Zahlungsmittel dauert es einige Tage, bis der Betrag gutgeschrieben ist.',
       cta: 'Rechnung ansehen',
       dateLabel: 'Erstattet am',
+    },
+    subscriptionPaused: {
+      subject: 'Dein {{productName}}-Abo wird pausiert',
+      heading: 'Dein Abo wird pausiert',
+      body: 'Dein {{productName}}-Abo pausiert ab dem {{date}}. Bis dahin bleibt dein Plan aktiv, während der Pause entstehen keine Kosten. Du kannst das Abo jederzeit fortsetzen.',
+      cta: 'Abo verwalten',
+      dateLabel: 'Pausiert ab',
     },
     paymentFailed: {
       subject: 'Zahlung für {{productName}} fehlgeschlagen',

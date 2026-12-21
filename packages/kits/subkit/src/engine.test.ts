@@ -3478,3 +3478,224 @@ describe('seats', () => {
     expect(cycle!.lines[0]!.description).toBe('Basic (monthly)');
   });
 });
+
+describe('pausing', () => {
+  async function subscribed(ctx: ReturnType<typeof setup>) {
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+
+    if (result.type !== 'subscribed') throw new Error('expected subscribed');
+    await ctx.subs.markInvoicePaid({ invoiceId: result.invoice!.id });
+
+    return result.subscription;
+  }
+
+  const cycles = (ctx: ReturnType<typeof setup>) =>
+    ctx.database.tables.invoice.filter(
+      (invoice) => invoice.reason === 'subscription_cycle',
+    );
+
+  it('pauses at the period end and resumes on its date with a new period', async () => {
+    const ctx = setup();
+    const subscription = await subscribed(ctx);
+
+    await expect(
+      ctx.subs.pause({
+        externalId: 'acc_1',
+        resumesAt: subscription.currentPeriodEnd,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+
+    const resumesAt = new Date('2026-04-15T08:00:00.000Z');
+    const scheduled = await ctx.subs.pause({ externalId: 'acc_1', resumesAt });
+
+    expect(scheduled).toMatchObject({
+      status: 'active',
+      pauseAt: subscription.currentPeriodEnd,
+      resumesAt,
+    });
+    // the plan stays unlocked until the period end
+    expect(await ctx.subs.hasFeature('acc_1', 'newsletter')).toBe(true);
+
+    ctx.advance(29);
+    const summary = await ctx.subs.runDue();
+
+    expect(summary.paused).toBe(1);
+    expect(ctx.database.tables.subscription[0]).toMatchObject({
+      status: 'paused',
+      pausedAt: subscription.currentPeriodEnd,
+    });
+    expect(cycles(ctx)).toHaveLength(0);
+    expect(await ctx.subs.hasFeature('acc_1', 'newsletter')).toBe(false);
+    await expect(
+      ctx.subs.changePlan({
+        externalId: 'acc_1',
+        planId: 'pro',
+        interval: 'month',
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+
+    // nothing happens during the pause
+    ctx.advance(30);
+    await ctx.subs.runDue();
+    expect(cycles(ctx)).toHaveLength(0);
+
+    ctx.clock.now = new Date('2026-04-15T09:00:00.000Z');
+    await ctx.subs.runDue();
+
+    const resumed = ctx.database.tables.subscription[0]!;
+
+    expect(resumed).toMatchObject({
+      status: 'active',
+      pausedAt: null,
+      resumesAt: null,
+    });
+    expect(resumed.currentPeriodStart.toISOString()).toBe(
+      '2026-04-15T09:00:00.000Z',
+    );
+    expect(resumed.currentPeriodEnd.toISOString()).toBe(
+      '2026-05-15T09:00:00.000Z',
+    );
+    expect(cycles(ctx)).toHaveLength(1);
+    expect(ctx.events.map((event) => event.type)).toEqual(
+      expect.arrayContaining([
+        'subscription.pause_scheduled',
+        'subscription.paused',
+        'subscription.resumed',
+      ]),
+    );
+  });
+
+  it('resumes by hand, and resume() takes back a scheduled pause', async () => {
+    const ctx = setup();
+
+    await subscribed(ctx);
+    await ctx.subs.pause({ externalId: 'acc_1' });
+
+    const kept = await ctx.subs.resume({ externalId: 'acc_1' });
+
+    expect(kept).toMatchObject({ pauseAt: null, status: 'active' });
+
+    await ctx.subs.pause({ externalId: 'acc_1' });
+    ctx.advance(29);
+    await ctx.subs.runDue();
+    // no resume date: paused until resume()
+    ctx.advance(60);
+    await ctx.subs.runDue();
+    expect(ctx.database.tables.subscription[0]!.status).toBe('paused');
+
+    const resumed = await ctx.subs.resume({ externalId: 'acc_1' });
+
+    expect(resumed.status).toBe('active');
+    expect(resumed.currentPeriodStart.getTime()).toBe(ctx.clock.now.getTime());
+    expect(cycles(ctx)).toHaveLength(1);
+    expect(await ctx.subs.hasFeature('acc_1', 'newsletter')).toBe(true);
+  });
+
+  it('stays paused while an invoice is overdue', async () => {
+    const ctx = setup();
+
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+
+    if (result.type !== 'subscribed') throw new Error('expected subscribed');
+
+    await ctx.subs.pause({
+      externalId: 'acc_1',
+      resumesAt: new Date('2026-04-15T08:00:00.000Z'),
+    });
+    ctx.advance(29);
+    await ctx.subs.runDue();
+    ctx.advance(60);
+    await ctx.subs.runDue();
+
+    // the first invoice is still unpaid: no resume, by hand or by date
+    expect(ctx.database.tables.subscription[0]!.status).toBe('paused');
+    await expect(
+      ctx.subs.resume({ externalId: 'acc_1' }),
+    ).rejects.toMatchObject({ code: 'OVERDUE_INVOICE' });
+    expect(cycles(ctx)).toHaveLength(0);
+
+    await ctx.subs.markInvoicePaid({ invoiceId: result.invoice!.id });
+    await ctx.subs.runDue();
+
+    expect(ctx.database.tables.subscription[0]!.status).toBe('active');
+    expect(cycles(ctx)).toHaveLength(1);
+  });
+
+  it('ends a paused subscription whose plan is gone when it resumes', async () => {
+    const ctx = setup();
+
+    await subscribed(ctx);
+    await ctx.subs.pause({ externalId: 'acc_1' });
+    ctx.advance(29);
+    await ctx.subs.runDue();
+
+    const later = createSubscriptions({
+      database: ctx.database,
+      provider: ctx.provider,
+      plans: plans.filter((plan) => plan.id !== 'basic'),
+      defaultPlanId: 'free',
+      tax: { rateBps: 810 },
+      now: () => new Date(ctx.clock.now),
+    });
+    const ended = await later.resume({ externalId: 'acc_1' });
+
+    expect(ended.status).toBe('canceled');
+  });
+
+  it('ends a paused subscription at once when it is canceled', async () => {
+    const ctx = setup();
+
+    await subscribed(ctx);
+    await ctx.subs.pause({ externalId: 'acc_1' });
+    ctx.advance(29);
+    await ctx.subs.runDue();
+
+    const ended = await ctx.subs.cancel({ externalId: 'acc_1' });
+
+    expect(ended.status).toBe('canceled');
+  });
+
+  it('only pauses an active subscription', async () => {
+    const ctx = setup();
+
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+    await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'trial',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+
+    await expect(ctx.subs.pause({ externalId: 'acc_1' })).rejects.toMatchObject(
+      { code: 'INVALID_STATE' },
+    );
+  });
+});

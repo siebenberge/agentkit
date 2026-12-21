@@ -40,6 +40,7 @@ export const fr: Messages = {
       scheduled: 'Le changement s’applique dès le {{date}}.',
       canceled: 'Ton abonnement a été résilié.',
       resumed: 'La résiliation a été annulée.',
+      unpaused: 'Ton abonnement a repris.',
       invoiceCollection: 'Tu recevras désormais une facture avec QR-facture.',
     },
     notConfigured: {
@@ -51,7 +52,7 @@ export const fr: Messages = {
       pastDueTitle: 'Paiement en attente',
       pastDueDescription:
         'Le dernier paiement n’a pas abouti. Ta formule reste active pour l’instant – merci de régler la facture ouverte ou d’enregistrer un nouveau moyen de paiement.',
-      unpaidTitle: 'Ton abonnement est suspendu',
+      unpaidTitle: 'Ta formule est bloquée',
       unpaidDescription:
         'Les fonctions de ta formule sont bloquées jusqu’au paiement de la facture ouverte. Tes données sont conservées.',
       payWithCard: 'Payer par carte ou TWINT',
@@ -64,6 +65,11 @@ export const fr: Messages = {
       renewsOn: '{{amount}} {{interval}} – prochaine facturation le {{date}}.',
       trialEndsOn: 'Essai jusqu’au {{date}}, ensuite {{amount}} {{interval}}.',
       endsOn: 'Résilié – ta formule reste active jusqu’au {{date}}.',
+      paused:
+        'En pause – reprends l’abonnement dès que tu en as à nouveau besoin.',
+      pausedUntil: 'En pause jusqu’au {{date}}, puis {{amount}} {{interval}}.',
+      pauseScheduled:
+        'En pause dès le {{date}} – ta formule reste active jusque-là.',
       scheduledChange: 'Dès le {{date}}, tu passes à {{plan}} ({{interval}}).',
       discount: 'Code promo « {{name}} » : {{discount}}, {{duration}}.',
     },
@@ -80,7 +86,8 @@ export const fr: Messages = {
       active: 'Actif',
       trialing: 'Essai',
       past_due: 'Paiement en attente',
-      unpaid: 'Suspendu',
+      unpaid: 'Bloqué',
+      paused: 'En pause',
       canceled: 'Terminé',
       incomplete: 'Incomplet',
       incomplete_expired: 'Expiré',
@@ -89,6 +96,8 @@ export const fr: Messages = {
     actions: {
       keepPlan: 'Annuler le changement',
       resume: 'Annuler la résiliation',
+      unpause: 'Reprendre l’abonnement',
+      keepRunning: 'Annuler la pause',
       cancel: 'Résilier l’abonnement',
       back: 'Retour',
       close: 'Fermer',
@@ -252,6 +261,13 @@ export const fr: Messages = {
       body: 'Nous t’avons remboursé {{amount}} pour ton abonnement {{productName}}. Selon le moyen de paiement, il faut quelques jours pour que le montant soit crédité.',
       cta: 'Voir la facture',
       dateLabel: 'Remboursé le',
+    },
+    subscriptionPaused: {
+      subject: 'Ton abonnement {{productName}} sera mis en pause',
+      heading: 'Ton abonnement sera mis en pause',
+      body: 'Ton abonnement {{productName}} est en pause dès le {{date}}. Ta formule reste active jusque-là, et la pause ne coûte rien. Tu peux reprendre l’abonnement à tout moment.',
+      cta: 'Gérer l’abonnement',
+      dateLabel: 'En pause dès le',
     },
     paymentFailed: {
       subject: 'Le paiement pour {{productName}} a échoué',

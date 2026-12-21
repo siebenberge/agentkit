@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BillingOverviewDto } from '../http/types';
 import type { BillingClient } from './client';
 
-const LIVE = ['trialing', 'active', 'past_due', 'unpaid'];
+const LIVE = ['trialing', 'active', 'past_due', 'unpaid', 'paused'];
 
 export type UseBillingOptions = {
   /**

@@ -262,13 +262,23 @@ export function BillingPortal(props: BillingPortalProps) {
         <p className="sb-muted">
           {subscription
             ? interpolate(
-                subscription.cancelAtPeriodEnd
-                  ? t.current.endsOn
-                  : subscription.status === 'trialing'
-                    ? t.current.trialEndsOn
-                    : t.current.renewsOn,
+                subscription.status === 'paused'
+                  ? subscription.resumesAt
+                    ? t.current.pausedUntil
+                    : t.current.paused
+                  : subscription.pauseAt
+                    ? t.current.pauseScheduled
+                    : subscription.cancelAtPeriodEnd
+                      ? t.current.endsOn
+                      : subscription.status === 'trialing'
+                        ? t.current.trialEndsOn
+                        : t.current.renewsOn,
                 {
-                  date: date(subscription.currentPeriodEnd),
+                  date: date(
+                    subscription.status === 'paused' && subscription.resumesAt
+                      ? subscription.resumesAt
+                      : subscription.currentPeriodEnd,
+                  ),
                   amount: money(
                     gross(subscription.nextAmount),
                     subscription.currency,
@@ -326,7 +336,24 @@ export function BillingPortal(props: BillingPortalProps) {
         ) : null}
         {subscription && subscription.status !== 'unpaid' ? (
           <div className="sb-actions">
-            {subscription.cancelAtPeriodEnd ? (
+            {subscription.status === 'paused' || subscription.pauseAt ? (
+              <button
+                type="button"
+                className="sb-button"
+                disabled={busy}
+                onClick={() =>
+                  void action('resume', client.resume, () =>
+                    notify('success', t.toasts.unpaused),
+                  )
+                }
+              >
+                {subscription.status === 'paused'
+                  ? t.actions.unpause
+                  : t.actions.keepRunning}
+              </button>
+            ) : null}
+            {subscription.status ===
+            'paused' ? null : subscription.cancelAtPeriodEnd ? (
               <button
                 type="button"
                 className="sb-button"

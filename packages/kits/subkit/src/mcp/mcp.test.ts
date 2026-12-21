@@ -167,6 +167,7 @@ describe('createSubscriptionsMcpHandler', () => {
       'change_plan',
       'cancel_subscription',
       'resume_subscription',
+      'pause_subscription',
       'switch_to_invoice',
       'mark_invoice_paid',
       'void_invoice',

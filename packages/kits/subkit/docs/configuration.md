@@ -113,7 +113,8 @@ their old price.
 subscription ([api](api.md#entitlements)): `hasFeature(externalId, key)` and
 `getLimit(externalId, key)`. `getLimit` returns `null` for unlimited and `0`
 when the plan does not define the key. Only subscriptions in
-`ENTITLED_STATUSES` (`trialing`, `active`, `past_due`) unlock their plan;
+`ENTITLED_STATUSES` (`trialing`, `active`, `past_due`) unlock their plan
+(not `unpaid` or `paused`);
 everyone else gets the default plan.
 
 ### Trials

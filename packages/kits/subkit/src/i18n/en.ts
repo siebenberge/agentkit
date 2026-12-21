@@ -39,6 +39,7 @@ export const en: Messages = {
       scheduled: 'The change applies from {{date}}.',
       canceled: 'Your subscription was canceled.',
       resumed: 'The cancellation was withdrawn.',
+      unpaused: 'Your subscription is running again.',
       invoiceCollection:
         'You will receive invoices with a QR-bill from now on.',
     },
@@ -51,7 +52,7 @@ export const en: Messages = {
       pastDueTitle: 'Payment outstanding',
       pastDueDescription:
         'The last payment did not come through. Your plan stays active for now – please settle the open invoice or add a new payment method.',
-      unpaidTitle: 'Your subscription is paused',
+      unpaidTitle: 'Your plan is locked',
       unpaidDescription:
         'The features of your plan are locked until the open invoice is paid. Your data is kept.',
       payWithCard: 'Pay with card or TWINT',
@@ -64,6 +65,10 @@ export const en: Messages = {
       renewsOn: '{{amount}} {{interval}} – next billing on {{date}}.',
       trialEndsOn: 'Trial until {{date}}, then {{amount}} {{interval}}.',
       endsOn: 'Canceled – your plan stays active until {{date}}.',
+      paused: 'Paused – resume the subscription whenever you need it again.',
+      pausedUntil: 'Paused until {{date}}, then {{amount}} {{interval}}.',
+      pauseScheduled:
+        'Paused from {{date}} – your plan stays active until then.',
       scheduledChange: 'From {{date}} you switch to {{plan}} ({{interval}}).',
       discount: 'Promotion “{{name}}”: {{discount}}, {{duration}}.',
     },
@@ -80,7 +85,8 @@ export const en: Messages = {
       active: 'Active',
       trialing: 'Trial',
       past_due: 'Payment outstanding',
-      unpaid: 'Paused',
+      unpaid: 'Locked',
+      paused: 'Paused',
       canceled: 'Ended',
       incomplete: 'Incomplete',
       incomplete_expired: 'Expired',
@@ -89,6 +95,8 @@ export const en: Messages = {
     actions: {
       keepPlan: 'Keep current plan',
       resume: 'Withdraw cancellation',
+      unpause: 'Resume subscription',
+      keepRunning: 'Undo pause',
       cancel: 'Cancel subscription',
       back: 'Back',
       close: 'Close',
@@ -251,6 +259,13 @@ export const en: Messages = {
       body: 'We refunded {{amount}} for your {{productName}} subscription. Depending on the payment method it can take a few days until the amount is credited.',
       cta: 'View invoice',
       dateLabel: 'Refunded on',
+    },
+    subscriptionPaused: {
+      subject: 'Your {{productName}} subscription will pause',
+      heading: 'Your subscription will pause',
+      body: 'Your {{productName}} subscription pauses from {{date}}. Your plan stays active until then, and the pause costs nothing. You can resume the subscription at any time.',
+      cta: 'Manage subscription',
+      dateLabel: 'Paused from',
     },
     paymentFailed: {
       subject: 'Payment for {{productName}} failed',

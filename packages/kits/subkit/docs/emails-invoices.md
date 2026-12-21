@@ -57,6 +57,7 @@ log like any `onEvent` error – they do not undo the billing change.
 | `paymentFailedFinal` | `invoice.payment_failed`, `final: true` | billing |
 | `invoiceOverdue` | `invoice.overdue`, `final: false` | invoice |
 | `invoiceOverdueFinal` | `invoice.overdue`, `final: true` | invoice |
+| `subscriptionPaused` | `subscription.pause_scheduled` (pause date) | billing |
 | `subscriptionCanceled` | `subscription.canceled` | billing |
 | `subscriptionCanceledUnpaid` | `subscription.canceled` with `reason: 'unpaid'` | billing |
 

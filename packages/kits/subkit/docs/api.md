@@ -284,9 +284,41 @@ now.
 resume(params: { externalId: string }): Promise<Subscription>
 ```
 
-Withdraws a cancellation at the period end. Without one it returns the
-subscription unchanged. Errors: `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`,
-`BUSY`. Event: `subscription.updated`.
+Withdraws a cancellation or a scheduled pause at the period end. A
+`paused` subscription resumes now: a new period starts today (the billing
+date moves to today) and is invoiced like a renewal – a card invoice is
+charged by the next `runDue()`. While an invoice of the customer is
+overdue it stays paused (`OVERDUE_INVOICE`; `runDue()` resumes it on
+`resumesAt` only once it is paid). When its plan or price is no longer in
+`plans`, it ends instead and the `canceled` subscription is returned.
+Without any of these it returns the subscription unchanged. Errors:
+`CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`, `OVERDUE_INVOICE`, `BUSY`. Events: `subscription.updated`; when a pause ends
+`subscription.resumed` and `invoice.created`.
+
+### `pause()`
+
+```ts
+pause(params: { externalId: string; resumesAt?: Date | null }): Promise<Subscription>
+```
+
+Pauses an `active` subscription at the end of the paid period
+(`pauseAt` = `currentPeriodEnd`) – e.g. a club's summer break or a
+customer who needs the product only part of the year. The plan stays
+unlocked until then. At the period end `runDue()` sets it `paused`
+(`pausedAt`) instead of renewing it: no invoices, the plan is locked (the
+default plan's entitlements), the subscription stays the customer's live
+one. It resumes on `resumesAt` (`runDue()`), or with `resume()`; without
+`resumesAt` it stays paused until then. The new period starts the day it
+resumes.
+
+A scheduled pause is taken back by `resume()` and replaced by `cancel()`.
+A paused subscription cannot change its plan (`INVALID_STATE` – resume
+first); `cancel()` ends it at once. Usage of the last period before the
+pause is charged with the first period after it.
+
+Errors: `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`, `INVALID_STATE` (not
+`active`, or `resumesAt` not after the period end), `BUSY`. Event:
+`subscription.pause_scheduled`.
 
 ### `switchToInvoice()`
 
@@ -611,6 +643,7 @@ runDue(params?: { limit?: number }): Promise<RunDueSummary>
 type RunDueSummary = {
   expiredCheckouts: number;
   renewed: number;
+  paused: number;  // scheduled pauses that started
   canceled: number;
   charged: number;   // invoices paid by a charge or a status check
   failed: number;    // declined charges
@@ -639,7 +672,7 @@ export async function GET(request: Request) {
 
 ### Statuses
 
-`LIVE_STATUSES` (`trialing`, `active`, `past_due`, `unpaid`) and
+`LIVE_STATUSES` (`trialing`, `active`, `past_due`, `unpaid`, `paused`) and
 `ENTITLED_STATUSES` (`trialing`, `active`, `past_due`) –
 [concepts](concepts.md#entitled_statuses-and-live_statuses).
 
@@ -708,7 +741,7 @@ The message does not contain the link, so you can show it to customers.
 | [`BUSY`](https://agentkit.ch/errors#subkit-BUSY) | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `payInvoice`, `refundInvoice` |
 | [`INVOICE_NOT_FOUND`](https://agentkit.ch/errors#subkit-INVOICE_NOT_FOUND) | `payInvoice`, `markInvoicePaid`, `refundInvoice` |
 | [`REFUND_TOO_HIGH`](https://agentkit.ch/errors#subkit-REFUND_TOO_HIGH) | `refundInvoice` |
-| [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe` |
+| [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe`, `resume` |
 | [`WEBHOOK_INVALID`](https://agentkit.ch/errors#subkit-WEBHOOK_INVALID) | `applyProviderEvent`, providers' `parseWebhook` |
 | [`RATE_LIMITED`](https://agentkit.ch/errors#subkit-RATE_LIMITED) | Webhook verification refused by `beforeVerify` |
 | [`COUPON_NOT_FOUND`](https://agentkit.ch/errors#subkit-COUPON_NOT_FOUND) | `subscribe`, `createPromotionCode` |

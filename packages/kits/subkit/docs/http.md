@@ -223,6 +223,7 @@ type BillingSubscriptionDto = {
   status: SubscriptionStatus; collectionMethod: CollectionMethod;
   currency: string; unitAmount: number; // per seat
   quantity: number; scheduledQuantity: number | null;
+  pauseAt: string | null; pausedAt: string | null; resumesAt: string | null;
   currentPeriodStart: string; currentPeriodEnd: string; trialEnd: string | null;
   cancelAtPeriodEnd: boolean;
   scheduledPlanId: string | null; scheduledInterval: 'month' | 'year' | null;
@@ -305,8 +306,11 @@ Errors: `CUSTOMER_NOT_FOUND`, `PLAN_NOT_FOUND` (404), `NO_SUBSCRIPTION`,
 
 ### `POST /cancel` and `POST /resume`
 
-Body `{}`. Cancel at the period end / withdraw the cancellation. Response
-`{ "success": true }`. Immediate cancellation is not offered here (use
+Body `{}`. Cancel at the period end / withdraw the cancellation or a
+scheduled pause, or end a pause now (`resume()`: a new period starts and
+is invoiced). Response `{ "success": true }`. Pausing is not offered here –
+your app decides it with `subscriptions.pause()` (or the MCP tool);
+`<BillingPortal />` shows the pause and a button to resume. Immediate cancellation is not offered here (use
 `subscriptions.cancel({ immediately: true })` or the MCP tool). Errors:
 `CUSTOMER_NOT_FOUND` (404), `NO_SUBSCRIPTION` (400), `BUSY` (409).
 

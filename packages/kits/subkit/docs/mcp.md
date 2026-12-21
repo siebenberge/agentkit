@@ -69,6 +69,7 @@ cancel immediately.'`.
 | `change_plan` | `externalId`, `planId`, `interval`, `quantity?` | no | destructive, open world |
 | `cancel_subscription` | `externalId`, `immediately?` | no | destructive, idempotent |
 | `resume_subscription` | `externalId` | no | idempotent |
+| `pause_subscription` | `externalId`, `resumesAt?` | no | idempotent |
 | `switch_to_invoice` | `externalId` | no | idempotent |
 | `mark_invoice_paid` | `invoiceId`, `transactionId?` | no | idempotent |
 | `void_invoice` | `invoiceId` | no | destructive, idempotent |
@@ -126,8 +127,16 @@ Returns `{ success: true }`.
 
 ### `resume_subscription`
 
-Input: `externalId`. Withdraws a cancellation at the period end. Returns
-`{ success: true }`.
+Input: `externalId`. Withdraws a cancellation or a scheduled pause at the
+period end, or ends a pause now (a new period starts and is invoiced).
+Returns `{ success: true }`.
+
+### `pause_subscription`
+
+Input: `externalId`, `resumesAt` (ISO 8601, after the period end;
+optional). Runs `pause()`: the subscription pauses at the period end, is not
+billed while paused and resumes on `resumesAt` or with
+`resume_subscription`. Returns `{ subscription }`.
 
 ### `switch_to_invoice`
 

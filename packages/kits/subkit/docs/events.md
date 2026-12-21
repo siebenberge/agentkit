@@ -34,6 +34,9 @@ onEvent: async (event: SubscriptionEvent) => {
 | `subscription.updated` | `subscription` | – |
 | `subscription.renewed` | `subscription` | – |
 | `subscription.cancel_scheduled` | `subscription` | – |
+| `subscription.pause_scheduled` | `subscription` | `subscriptionPaused` |
+| `subscription.paused` | `subscription` | – |
+| `subscription.resumed` | `subscription` | – |
 | `subscription.trial_will_end` | `subscription`, `amount` | `trialEnding` |
 | `subscription.past_due` | `subscription` | – |
 | `subscription.unpaid` | `subscription` | – |
@@ -90,6 +93,24 @@ end of a trial), a scheduled plan or interval change is applied. Followed by
 
 `cancel()` without `immediately`: `cancelAtPeriodEnd` is `true`,
 `canceledAt` is set. The plan stays until `currentPeriodEnd`.
+
+### `subscription.pause_scheduled`
+
+`pause()`: `pauseAt` is the period end, `resumesAt` the resume date or
+`null`. The plan stays until `pauseAt`.
+
+### `subscription.paused`
+
+`runDue()` reached `pauseAt`: the subscription is `paused` (`pausedAt`),
+nothing is invoiced and the plan is locked. Lock the plan's features in your
+app if you cache entitlements.
+
+### `subscription.resumed`
+
+A pause ended – on `resumesAt` (`runDue()`) or by `resume()`. A new period
+starts now; `invoice.created` follows for it (by card, `invoice.paid` or
+`invoice.payment_failed` when `runDue()` charges it). Fired instead of
+`subscription.renewed`.
 
 ### `subscription.trial_will_end`
 
