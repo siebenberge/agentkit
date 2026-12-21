@@ -4007,6 +4007,15 @@ export function createShop(options: ShopOptions) {
           'shop: provider refund failed',
         );
 
+        if (outcomeUnknown(error)) {
+          // it may have gone through: the refund stays recorded (without the
+          // provider's id), so trying again cannot pay it back twice
+          throw new ShopError(
+            'PROVIDER_UNAVAILABLE',
+            'The refund may have gone through – check with the provider before refunding again',
+          );
+        }
+
         // nothing moved: take the record and its effects back
         await transaction(async (d) => {
           for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
@@ -4070,6 +4079,13 @@ export function createShop(options: ShopOptions) {
     await emit([{ type: 'order.refunded', order: result, refund }]);
 
     return { order: result, refund };
+  }
+
+  /** A provider error after which the refund may have gone through. */
+  function outcomeUnknown(error: unknown) {
+    return (
+      (error as { outcomeUnknown?: unknown } | null)?.outcomeUnknown === true
+    );
   }
 
   type IssuedGiftCardShare = { giftCardId: string; amount: number };

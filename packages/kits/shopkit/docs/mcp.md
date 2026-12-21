@@ -98,7 +98,7 @@ and disabled gift cards with the user.
 | `ship_order` | `orderId`, `carrier`, `trackingNumber`, `trackingUrl` (http / https) | `{ order }` – shipped (pickup: ready), the customer gets the email | no (idempotent) |
 | `mark_order_delivered` | `orderId` | `{ order }` – delivered or picked up | no (idempotent) |
 | `cancel_order` | `orderId`, `reason` | `{ order }` – stock, discount use and gift card balance back; a paid order then needs `refund_order` | no (destructive) |
-| `refund_order` | `orderId`, `amount` (minor units; default everything not refunded yet), `reason`, `restock` | `{ order, refund }` – providers with a refund API are called; with zahls.ch refund in its dashboard first, this records it | no (destructive) |
+| `refund_order` | `orderId`, `amount` (minor units; default everything not refunded yet), `reason`, `restock` | `{ order, refund }` – online payments are refunded through the provider (zahls.ch included), invoice orders recorded as `manual` | no (destructive) |
 | `list_products` | `status[]` (`draft`, `active`, `archived`) | `{ products }` with variants (id, SKU, price, stock, status), archived variants included | yes |
 | `set_stock` | `variantId`, `stock` (counted, ≥ 0) or `delta` (e.g. `-2`) – one of them | `{ variant }` | no |
 | `list_discounts` | – | `{ discounts }` (percent values in basis points, fixed ones in minor units) | yes |

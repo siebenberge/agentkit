@@ -236,7 +236,7 @@ await shop.refundOrder({ orderId, amount: 15_000, reason: 'Retour', restock: tru
    - paid online and the provider implements `refund()` → paid back through
      the provider (`method: 'provider'`, `providerRefundId`);
    - otherwise recorded as done by hand (`method: 'manual'`) – pay it back
-     yourself (zahls.ch dashboard, bank transfer).
+     yourself (bank transfer).
 2. **Then the gift cards used** – their balance is credited back, card by
    card in the order they were used (`method: 'gift_card'` when nothing went
    to the payment).
@@ -245,10 +245,14 @@ Each refund is stored in `order.refunds` with `amount`, `toPayment`,
 `toGiftCards`, `fromIssuedGiftCards`, `method`, `providerRefundId`,
 `reason` and `createdAt`; `order.refunded` fires with it. If the provider
 refuses, the refund and its effects are taken back and `refundOrder` throws
-the provider's `ShopError`, or `PROVIDER_UNAVAILABLE`.
+the provider's `ShopError`, or `PROVIDER_UNAVAILABLE`. If the refund may
+have gone through (timeout, the provider's error says `outcomeUnknown`), it
+stays recorded without a `providerRefundId` and `refundOrder` throws
+`PROVIDER_UNAVAILABLE`: check in the provider's dashboard and pay it back
+by hand if it did not go through – never refund it again.
 
-zahls.ch refunds are made in its dashboard and recorded as `manual`;
-refunds through the zahls.ch API are planned, not built.
+With zahls.ch, orders paid online are refunded through its API
+(`method: 'provider'`); see [providers](providers.md#refunds-with-zahlsch).
 
 ### Refunding bought gift cards
 

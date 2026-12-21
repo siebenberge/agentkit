@@ -255,7 +255,7 @@ export const it: Dict = {
       {
         title: 'core + CLI',
         when: 'in seguito',
-        text: 'Un nucleo comune con suite di test degli adapter, una CLI per schema e route, la documentazione anche in tedesco. In shopkit: tariffe in tempo reale della Posta e rimborsi tramite zahls.ch.',
+        text: 'Un nucleo comune con suite di test degli adapter, una CLI per schema e route, la documentazione anche in tedesco. In shopkit: tariffe in tempo reale della Posta.',
       },
       {
         title: 'Solleciti e adapter',
@@ -394,7 +394,8 @@ export const it: Dict = {
     },
     shopkit: {
       meta: {
-        title: 'shopkit – negozio online con TWINT, fattura QR ed etichette della Posta',
+        title:
+          'shopkit – negozio online con TWINT, fattura QR ed etichette della Posta',
         description:
           'Il negozio online come libreria TypeScript: prodotti, carrello e checkout con TWINT o su fattura, IVA per prodotto, etichette della Posta, buoni regalo e ordini tramite agente IA. Gratuita e open source.',
       },
@@ -641,8 +642,7 @@ export const it: Dict = {
         fix: 'Scegli un piano e un intervallo per cui vale il coupon (`planIds`, `intervals`), oppure sottoscrivi senza codice.',
       },
       'subkit.PROMOTION_CODE_EXISTS': {
-        cause:
-          '`createPromotionCode` con un codice che esiste già.',
+        cause: '`createPromotionCode` con un codice che esiste già.',
         fix: 'Scegli un altro codice, oppure ometti `code` per generarne uno.',
       },
       'shopkit.PRODUCT_NOT_FOUND': {
@@ -839,10 +839,7 @@ export const it: Dict = {
         ],
         ask: 'Due volte la miscela della casa e un decalcificante, per posta.',
         query: 'miscela della casa, decalcificante',
-        items: [
-          '2 × Miscela della casa 500 g',
-          'Decalcificante',
-        ],
+        items: ['2 × Miscela della casa 500 g', 'Decalcificante'],
         shipping: 'PostPac Priority',
         total: 'Totale',
         confirm: 'Pagare CHF 58.90 con il tuo TWINT salvato?',
@@ -859,11 +856,7 @@ export const it: Dict = {
           'Se HS-Soft non è raggiungibile, shopkit invia di nuovo l’ordine più tardi',
           'Stato e nuovo invio nel back office e via MCP',
         ],
-        articles: [
-          'Treccia 500 g',
-          'Pane contadino',
-          'Grittibänz',
-        ],
+        articles: ['Treccia 500 g', 'Pane contadino', 'Grittibänz'],
         from: 'dal 1.11.',
         import: 'Articoli → prodotti',
         imported: 'importato',

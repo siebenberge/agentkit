@@ -279,4 +279,63 @@ describe('zahlsProvider', () => {
       status: 'error',
     });
   });
+
+  it('refunds a payment through the API', async () => {
+    const stub = fakeFetch({
+      'POST /v1.0/Transaction/77/refund/': {
+        status: 200,
+        body: { status: 'success', data: [{ id: 91, status: 'refunded' }] },
+      },
+      'POST /v1.0/Transaction/78/refund/': {
+        status: 400,
+        body: { status: 'error', message: 'Amount too high' },
+      },
+      'POST /v1.0/Transaction/79/refund/': {
+        status: 502,
+        body: { status: 'error', message: 'Bad gateway' },
+      },
+    });
+    const provider = zahlsProvider({
+      instance: 'acme',
+      apiKey: 'k',
+      fetch: stub.fetch,
+    });
+
+    expect(
+      await provider.refund!({
+        transactionId: '77',
+        amount: 1_500,
+        currency: 'CHF',
+        reason: null,
+      }),
+    ).toEqual({ refundId: '91' });
+    expect(stub.calls).toEqual(['POST /v1.0/Transaction/77/refund/']);
+
+    await expect(
+      provider.refund!({
+        transactionId: '78',
+        amount: 99_999,
+        currency: 'CHF',
+        reason: null,
+      }),
+    ).rejects.toThrow('Amount too high');
+    await expect(
+      provider.refund!({
+        transactionId: '78',
+        amount: 99_999,
+        currency: 'CHF',
+        reason: null,
+      }),
+    ).rejects.toMatchObject({ outcomeUnknown: false });
+
+    // a 5xx may come after zahls paid it back
+    await expect(
+      provider.refund!({
+        transactionId: '79',
+        amount: 1_500,
+        currency: 'CHF',
+        reason: null,
+      }),
+    ).rejects.toMatchObject({ outcomeUnknown: true });
+  });
 });

@@ -252,7 +252,7 @@ export const en: Dict = {
       {
         title: 'core + CLI',
         when: 'next',
-        text: 'A shared core with an adapter test suite, a CLI for schema and route, the docs in German too. In shopkit: Swiss Post live tariffs and refunds through zahls.ch.',
+        text: 'A shared core with an adapter test suite, a CLI for schema and route, the docs in German too. In shopkit: Swiss Post live tariffs.',
       },
       {
         title: 'Dunning & adapters',
@@ -391,7 +391,8 @@ export const en: Dict = {
     },
     shopkit: {
       meta: {
-        title: 'shopkit – online shop with TWINT, QR-bill and Swiss Post labels',
+        title:
+          'shopkit – online shop with TWINT, QR-bill and Swiss Post labels',
         description:
           'The online shop as a TypeScript library: products, cart and checkout with TWINT or on invoice, VAT per product, Swiss Post labels, gift cards and ordering through AI agents. Free and open source.',
       },
@@ -629,7 +630,7 @@ export const en: Dict = {
       },
       'subkit.PROMOTION_CODE_EXPIRED': {
         cause:
-          'The promotion code\'s end date has passed, or it was redeemed as often as allowed (`maxRedemptions`).',
+          "The promotion code's end date has passed, or it was redeemed as often as allowed (`maxRedemptions`).",
         fix: 'Create a new code (`createPromotionCode`) or subscribe without one.',
       },
       'subkit.PROMOTION_CODE_NOT_APPLICABLE': {
@@ -638,8 +639,7 @@ export const en: Dict = {
         fix: 'Choose a plan and interval the coupon is for (`planIds`, `intervals`), or subscribe without the code.',
       },
       'subkit.PROMOTION_CODE_EXISTS': {
-        cause:
-          '`createPromotionCode` with a code that exists already.',
+        cause: '`createPromotionCode` with a code that exists already.',
         fix: 'Choose another code, or leave out `code` to have one generated.',
       },
       'shopkit.PRODUCT_NOT_FOUND': {
@@ -835,10 +835,7 @@ export const en: Dict = {
         ],
         ask: 'Two bags of the house blend and a descaler, by post please.',
         query: 'house blend, descaler',
-        items: [
-          '2 × House blend 500 g',
-          'Descaler',
-        ],
+        items: ['2 × House blend 500 g', 'Descaler'],
         shipping: 'PostPac Priority',
         total: 'Total',
         confirm: 'Pay CHF 58.90 with your saved TWINT?',
@@ -855,11 +852,7 @@ export const en: Dict = {
           'If HS-Soft is unreachable, shopkit sends the order again later',
           'State and resend in the back office and through MCP',
         ],
-        articles: [
-          'Zopf 500 g',
-          'Farmhouse loaf',
-          'Grittibänz',
-        ],
+        articles: ['Zopf 500 g', 'Farmhouse loaf', 'Grittibänz'],
         from: 'from 1.11.',
         import: 'Articles → products',
         imported: 'imported',

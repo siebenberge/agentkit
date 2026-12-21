@@ -31,6 +31,7 @@ export type {
   HostedPaymentMode,
   PaymentProvider,
   ProviderEvent,
+  RefundParams,
   SavedPaymentMethodDetails,
 } from './provider';
 export {

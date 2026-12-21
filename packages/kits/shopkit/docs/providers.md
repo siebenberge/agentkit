@@ -108,7 +108,9 @@ Optional. Pays (part of) a payment back: `RefundParams` – `transactionId`,
 `providerRefundId`. Without `refund()`, refunds are recorded as `manual`
 and made in the provider's dashboard. Throw when the provider refuses: the
 engine takes the refund back and rethrows a `ShopError` as it is, any other
-error as `PROVIDER_UNAVAILABLE`.
+error as `PROVIDER_UNAVAILABLE`. When the refund may have gone through
+anyway (timeout, 5xx), set `outcomeUnknown: true` on the error: the refund
+then stays recorded, so trying again cannot pay it back twice.
 
 ## zahls.ch
 
@@ -123,8 +125,8 @@ error as `PROVIDER_UNAVAILABLE`.
 | `baseUrl` | `string` | `https://api.zahls.ch/v1.0` | API base |
 | `fetch` | `typeof fetch` | global `fetch` | For tests and proxies |
 
-It implements `createHostedPayment`, `parseWebhook`, `chargeToken` and
-`getTransactionStatus` – not `refund`.
+It implements `createHostedPayment`, `parseWebhook`, `chargeToken`,
+`getTransactionStatus` and `refund`.
 
 ### Payment page
 
@@ -183,10 +185,17 @@ references (shop references start with `so_`) without an API call.
 
 ### Refunds with zahls.ch
 
-zahlsProvider has no `refund()`: refund in the zahls.ch dashboard (Payments
-→ Transactions → Refund), then record it with `shop.refundOrder()` – stored
-as `method: 'manual'`. Refunds through the zahls.ch API are planned, not
-built.
+`shop.refundOrder()` refunds orders paid online through the zahls.ch API
+(`POST /Transaction/{id}/refund/` with the amount; parts are fine) and
+stores the id zahls returns as `providerRefundId` (`method: 'provider'`).
+When zahls refuses (e.g. more than is left of the transaction) or cannot be
+reached, the refund is taken back and `refundOrder` throws
+`PROVIDER_UNAVAILABLE` – nothing is recorded. After a timeout or a 5xx
+answer the refund may have gone through: it stays recorded without a
+`providerRefundId` and `refundOrder` throws `PROVIDER_UNAVAILABLE` – check
+the transaction in the zahls dashboard instead of refunding again. The API key needs the right to
+refund. Orders paid otherwise (bank transfer, `markPaid`) are recorded as
+`manual`.
 
 ## Your own provider
 

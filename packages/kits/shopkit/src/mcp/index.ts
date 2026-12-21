@@ -317,7 +317,7 @@ export function shopTools(shop: Shop): McpTool[] {
       name: 'refund_order',
       title: 'Refund order',
       description:
-        'Refund a paid order in full (default) or partly (amount in minor units), optionally putting the items back in stock. Providers with a refund API (not zahls.ch) are called; with zahls.ch refund in its dashboard first – this records it. Confirm with the user first.',
+        'Refund a paid order in full (default) or partly (amount in minor units), optionally putting the items back in stock. An online payment is paid back through the payment provider (zahls.ch included); an invoice order is recorded as refunded by hand. Confirm with the user first.',
       inputSchema: {
         type: 'object',
         properties: {

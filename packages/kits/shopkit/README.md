@@ -92,7 +92,7 @@ The package ships ES modules with type declarations; peer dependencies
   (postcode, locality, street, number) and address check in `<Checkout>`.
 
 Next / planned (not built yet): Swiss Post live tariffs and international
-labels, refunds through the zahls.ch API,
+labels,
 digital downloads, subscription products (through subkit), several
 currencies.
 
@@ -328,9 +328,9 @@ creditor reference, else the order number in the payer's message; a full
 payment marks the order paid, the rest is reported (`underpaid`,
 `alreadyPaid`, `unmatched`). The same file twice changes nothing.
 
-Refunds with zahls.ch: refund in the zahls dashboard, then record it with
-`shop.refundOrder()` (stored as `manual`). Providers that implement
-`refund()` are called directly.
+Refunds: `shop.refundOrder()` pays an online payment back through the
+provider (zahls.ch included, `method: 'provider'`); invoice orders are
+recorded as `manual` – pay them back by bank transfer.
 
 Theming: `.my-app :is(.sk-root, .sk-add) { --sk-primary: #f97316; --sk-radius: 4px; }`.
 

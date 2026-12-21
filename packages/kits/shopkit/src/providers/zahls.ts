@@ -87,8 +87,8 @@ const FAILED = ['declined', 'error', 'cancelled', 'expired'];
  * - Webhooks (configure the webhook type "JSON" in zahls): the payload is
  *   only used for the transaction id – the transaction is re-fetched from the
  *   API, so forged requests cannot mark anything paid.
- * - Refunds: in the zahls dashboard (Payments → Transactions → Refund), then
- *   recorded with `shop.refundOrder` (stored as `manual`).
+ * - Refunds: `POST /Transaction/{id}/refund/` with the amount – called by
+ *   `shop.refundOrder` for orders paid online.
  *
  * subkit's `zahlsProvider` works for the shop as well, so one instance can
  * serve both kits.
@@ -282,6 +282,51 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
       if (SUCCEEDED.includes(status)) return 'succeeded';
       if (PENDING.includes(status)) return 'pending';
       return 'failed';
+    },
+
+    async refund(params) {
+      // zahls (Payrexx) refunds in the currency of the transaction; a
+      // missing amount would refund all of it, so it is always sent
+      let result: Awaited<ReturnType<typeof call<{ id?: number | string }>>>;
+
+      try {
+        result = await call<{ id?: number | string }>(
+          'POST',
+          `/Transaction/${encodeURIComponent(params.transactionId)}/refund/`,
+          { amount: params.amount },
+        );
+      } catch (error) {
+        // a timeout or a dropped connection after sending: zahls may have
+        // paid it back
+        throw Object.assign(
+          new Error(
+            `zahls: refund of transaction ${params.transactionId} failed`,
+            { cause: error },
+          ),
+          { outcomeUnknown: !neverSent(error) },
+        );
+      }
+
+      const { ok, response, data } = result;
+
+      if (!ok) {
+        throw Object.assign(
+          new Error(
+            `zahls: refund of transaction ${params.transactionId} failed (HTTP ${response.status}${data.message ? `, ${data.message}` : ''})`,
+          ),
+          // an answer of 4xx is a refusal; 5xx may come after the refund
+          { outcomeUnknown: response.status >= 500 },
+        );
+      }
+
+      const refunded = data.data?.[0]?.id;
+
+      return {
+        refundId:
+          refunded === undefined || refunded === null
+            ? params.transactionId
+            : String(refunded),
+      };
     },
 
     async parseWebhook(request, context) {
