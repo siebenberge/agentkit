@@ -56,6 +56,7 @@ onEvent: async (event) => {
 | `send` | `(message: ShopEmailMessage) => void \| Promise<void>` | – | Delivers one email: `{ to, subject, html, text }` (SMTP, Resend, SES …). |
 | `links.order` | `(order) => string \| null` | – | Order page (guests: with the access token). `null` skips the email. |
 | `links.receipt` | `(order) => string \| null` | `links.order` | Invoice / receipt, e.g. `GET {basePath}/orders/:id/receipt?token=` of the storefront handler. |
+| `links.downloads` | `(order) => string \| null` | `links.order` | Where the customer downloads the files of digital products (the order page lists them). |
 | `links.shop` | `() => string` | – | Shop front page: the button of the gift card email (without it the email has no button). |
 | `links.admin` | `(order) => string` | – | The order in your back office: the button of the merchant emails. |
 | `locale` | `(order) => string` | the order's language | Language of the customer emails. |
@@ -77,6 +78,7 @@ your mailer is thrown from the handler (what the shop does with it:
 | Confirmation (`orderPlaced`) | `order.placed` | Online orders once paid, orders with nothing to pay at once | `links.order` | Lines, order number, total, pickup point or delivery address, pickup / delivery day |
 | Confirmation with invoice (`orderPlacedInvoice`) | `order.placed` | Invoice orders, at once | `links.receipt` | Lines, order number, total, amount due, due date, pickup / delivery |
 | Payment received (`orderPaid`) | `order.paid` | Invoice orders only (an online order is confirmed and paid at once – one email) | `links.receipt` | Order number, amount |
+| Downloads (`downloadsReady`) | `order.paid` | Orders with files of digital products, once paid (also online orders, after the confirmation) | `links.downloads`, else `links.order` | Order number, lines with files |
 | Shipped (`orderShipped`) | `order.shipped` | Delivery | `trackingUrl`, else `links.order` | Order number, tracking number, delivery day |
 | Ready for pickup (`orderReady`) | `order.shipped` | Pickup rate | `links.order` | Order number, pickup day |
 | Canceled (`orderCanceled`) | `order.canceled` | Always | `links.order` | Order number |

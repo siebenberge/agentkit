@@ -762,6 +762,11 @@ export const de: Dict = {
           'Die Rückerstattung ist höher als der noch offene Betrag, oder die Geschenkkarten der Bestellung wurden schon eingelöst.',
         fix: 'Höchstens den Betrag aus der Meldung zurückerstatten.',
       },
+      'shopkit.DOWNLOAD_UNAVAILABLE': {
+        cause:
+          'Die Dateien der Bestellung sind nicht verfügbar: Sie ist noch nicht bezahlt, storniert, ganz zurückerstattet, oder `downloads.expiresInDays` seit der Zahlung sind vorbei.',
+        fix: 'Nach der Zahlung erneut versuchen. Für eine abgelaufene Bestellung `downloads.expiresInDays` erhöhen oder die Datei von Hand schicken.',
+      },
       'shopkit.DUPLICATE': {
         cause:
           'Ein Produkt-Slug, eine SKU oder ein Rabattcode mit diesem Wert existiert schon.',

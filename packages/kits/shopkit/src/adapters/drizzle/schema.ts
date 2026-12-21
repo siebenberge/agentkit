@@ -26,6 +26,7 @@ import type {
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
+  ProductDownload,
   ProductKind,
   ProductStatus,
   ProductTranslations,
@@ -57,6 +58,10 @@ export const shop_products = pgTable(
     taxRateBps: integer('tax_rate_bps'),
     images: jsonb('images').$type<string[]>().notNull(),
     translations: jsonb('translations').$type<ProductTranslations>().notNull(),
+    downloads: jsonb('downloads')
+      .$type<ProductDownload[]>()
+      .notNull()
+      .default([]),
     sortOrder: integer('sort_order').notNull(),
     metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull(),
     createdAt: timestamptz('created_at').notNull(),

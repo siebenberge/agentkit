@@ -113,6 +113,7 @@ async function setup(
     receipts,
     rateLimit: options.rateLimit,
     savePaymentMethod: options.savePaymentMethod,
+    downloads: { url: (file) => `https://files.example/${file.key}?sig=1` },
   });
 
   const admin = createShopAdminHandler({
@@ -760,6 +761,58 @@ describe('createShopAdminHandler', () => {
       error: 'UNAUTHORIZED',
       docs: 'https://agentkit.ch/errors#shopkit-UNAUTHORIZED',
     });
+  });
+});
+
+describe('digital downloads', () => {
+  it('links the files of a digital product once the order is paid', async () => {
+    const { shop, client, handler, adminCall } = await setup();
+
+    const created = await adminCall('/products', {
+      slug: 'routen',
+      name: 'Routen (PDF)',
+      kind: 'digital',
+      downloads: [{ name: 'Routen.pdf', key: 'pdf/routen.pdf' }],
+      variants: [{ sku: 'PDF', price: 1_000 }],
+    });
+    const product = (await created.json()) as { variants: { id: string }[] };
+    let cart = await client.createCart('de');
+
+    cart = await client.addItem(cart.token, product.variants[0]!.id, 1);
+    await client.updateDetails(cart.token, {
+      email: 'anna@example.ch',
+      billingAddress: address,
+    });
+
+    const result = await client.checkout(cart.token, {
+      paymentMethod: 'invoice',
+    });
+    const { orderId, accessToken: token } = result;
+    const get = (path: string) =>
+      handler(new Request(`https://shop.example${path}`));
+    const fileUrl = (line: number, file: number, t = token) =>
+      `/api/shop/orders/${orderId}/downloads/${line}/${file}?token=${t}`;
+
+    expect((await client.order(orderId, token)).lines[0]!.downloads).toEqual([
+      { name: 'Routen.pdf', url: null },
+    ]);
+    expect((await get(fileUrl(0, 0))).status).toBe(403);
+
+    await shop.markPaid({ orderId });
+
+    const paid = await client.order(orderId, token);
+
+    expect(paid.lines[0]!.downloads[0]!.url).toBe(fileUrl(0, 0));
+
+    const response = await get(fileUrl(0, 0));
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get('location')).toBe(
+      'https://files.example/pdf/routen.pdf?sig=1',
+    );
+    expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+    expect((await get(fileUrl(0, 1))).status).toBe(404);
+    expect((await get(fileUrl(0, 0, 'wrong'))).status).toBe(404);
   });
 });
 

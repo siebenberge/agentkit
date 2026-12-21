@@ -35,6 +35,7 @@ export const de = {
         'Diese Zahlungsart ist im Moment nicht verfügbar.',
       ORDER_NOT_FOUND: 'Diese Bestellung wurde nicht gefunden.',
       INVALID_STATE: 'Das ist für diese Bestellung nicht mehr möglich.',
+      DOWNLOAD_UNAVAILABLE: 'Der Download ist nicht (mehr) verfügbar.',
       PROVIDER_UNAVAILABLE:
         'Der Zahlungsanbieter ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten erneut.',
       BUSY: 'Gerade läuft schon eine Änderung. Bitte versuche es nochmals.',
@@ -127,6 +128,10 @@ export const de = {
       deliveryOn: 'Lieferung: {{date}}',
       receipt: 'Beleg anzeigen',
       tracking: 'Sendung verfolgen',
+      downloads: 'Downloads',
+      downloadsUntil: 'Verfügbar bis {{date}}',
+      downloadsAfterPayment:
+        'Deine Downloads sind verfügbar, sobald die Zahlung eingegangen ist.',
       history: 'Meine Bestellungen',
       noOrders: 'Du hast noch nichts bestellt.',
       items: '{{count}} Artikel',
@@ -196,6 +201,12 @@ export const de = {
       heading: 'Danke für deine Bestellung',
       body: 'Wir haben deine Bestellung erhalten. Die Rechnung mit QR-Einzahlungsschein findest du über den Link unten – bitte bezahle sie bis am {{date}}.',
       cta: 'Rechnung ansehen',
+    },
+    downloadsReady: {
+      subject: 'Deine Downloads – Bestellung {{orderNumber}}',
+      heading: 'Deine Downloads sind bereit',
+      body: 'Die Dateien deiner Bestellung {{orderNumber}} stehen zum Download bereit.',
+      cta: 'Zu den Downloads',
     },
     orderPaid: {
       subject: 'Zahlung erhalten – Bestellung {{orderNumber}}',

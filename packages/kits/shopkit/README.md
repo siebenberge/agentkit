@@ -92,8 +92,7 @@ The package ships ES modules with type declarations; peer dependencies
   (postcode, locality, street, number) and address check in `<Checkout>`.
 
 Next / planned (not built yet): Swiss Post live tariffs and international
-labels,
-digital downloads, subscription products (through subkit), several
+labels, subscription products (through subkit), several
 currencies.
 
 ## Ten minutes to a shop (Next.js)

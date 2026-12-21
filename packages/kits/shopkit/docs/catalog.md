@@ -43,6 +43,7 @@ const product = await shop.createProduct({
 | `taxRateBps` | `number \| null` | `null` | VAT rate (0–10000); `null` → `tax.defaultRateBps` |
 | `images` | `string[]` | `[]` | Image URLs, the first one is the main image |
 | `translations` | `ProductTranslations` | `{}` | `{ fr: { name, description }, … }` |
+| `downloads` | `ProductDownload[]` | `[]` | Digital products only: files delivered once the order is paid (0.10), see [downloads](#digital-downloads) |
 | `sortOrder` | `number` | `0` | Listing order (then by name) |
 | `metadata` | `Record<string, unknown>` | `{}` | Your own data; plugins keep theirs here too |
 | `createdAt`, `updatedAt` | `Date` | now | |
@@ -56,8 +57,8 @@ exists already fails with `DUPLICATE`, a broken slug or rate with
 - `physical` – shipped: has a weight, needs a shipping rate (or pickup) and,
   unless picked up, a shipping address. Variants count stock by default.
 - `digital` – download, service, ticket …: nothing to ship, no weight.
-  Stock is not counted unless `trackStock: true`. Digital downloads (files
-  sent by the shop) are planned, not built.
+  Stock is not counted unless `trackStock: true`. With `downloads` the
+  paid order delivers files, see [downloads](#digital-downloads).
 - `gift_card` – the paid order issues one gift card per unit, worth the unit
   price. Sold at 0 % VAT (a voucher is taxed when it is redeemed), never
   discounted, not counted for `minSubtotal` or `freeAbove`. See
@@ -65,6 +66,34 @@ exists already fails with `DUPLICATE`, a broken slug or rate with
 
 An order of digital products and gift cards only has the fulfillment status
 `not_required`.
+
+### Digital downloads
+
+`downloads` lists the files of a digital product: `{ name, key }[]`, at most
+20. `name` is what the customer sees (`Routen.pdf`), `key` your reference to
+the file – a storage key, path or URL – that customers never see. Other
+kinds fail with `INVALID_INPUT`.
+
+```ts
+await shop.createProduct({
+  slug: 'routen-pdf',
+  name: 'Routen (PDF)',
+  kind: 'digital',
+  downloads: [{ name: 'Routen.pdf', key: 'downloads/routen-2026.pdf' }],
+  variants: [{ sku: 'ROUTEN-PDF', price: 1_900 }],
+});
+```
+
+The order copies the files into its lines when it is placed, so a later
+change of the product leaves bought files alone. Once the order is paid
+(`paid` or `partially_refunded`), the storefront handler links each file
+and redirects to your storage
+([`downloads`](http.md#options)); the email notifier sends a
+`downloadsReady` email and `<OrderStatus>` lists the files. A full refund,
+a cancellation or [`downloads.expiresInDays`](configuration.md#downloadsexpiresindays)
+end the access. `shop.downloadAccess(order)` returns
+`{ available, expiresAt }`, `shop.orderDownload(order, line, file)` the
+file (`null` → no such file; `DOWNLOAD_UNAVAILABLE` → not available now).
 
 ### Product statuses
 
@@ -253,8 +282,8 @@ in one transaction and returns the product with `variants`.
 
 `updateProduct(productId, patch)` changes the given fields (`slug`, `name`,
 `description`, `kind`, `status`, `taxRateBps`, `images`, `translations`,
-`sortOrder`, `metadata`). `metadata` and `translations` are replaced, not
-merged.
+`downloads`, `sortOrder`, `metadata`). `metadata`, `translations` and
+`downloads` are replaced, not merged.
 
 ```ts
 await shop.updateProduct(product.id, { status: 'archived' });

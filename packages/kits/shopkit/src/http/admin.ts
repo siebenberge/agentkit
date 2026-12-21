@@ -16,6 +16,7 @@ import type {
   Locale,
   OrderStatus,
   PaymentStatus,
+  ProductDownload,
   ProductKind,
   ProductStatus,
   ProductTranslations,
@@ -595,10 +596,22 @@ function productInput(body: Record<string, unknown>, required: boolean) {
   if (body.translations !== undefined) {
     input.translations = translations(body.translations);
   }
+  if (body.downloads !== undefined) input.downloads = downloads(body.downloads);
   if (body.sortOrder !== undefined) input.sortOrder = number(body.sortOrder);
   if (body.metadata !== undefined) input.metadata = record(body.metadata);
 
   return input;
+}
+
+/** `[{ name, key }]` of a digital product (the engine checks the rest). */
+function downloads(value: unknown): ProductDownload[] {
+  if (!Array.isArray(value)) throw new HttpError(400, 'INVALID_INPUT');
+
+  return value.map((entry) => {
+    const file = record(entry);
+
+    return { name: text(file.name, 200), key: text(file.key, 1000) };
+  });
 }
 
 function variantInput(value: unknown, required: boolean) {

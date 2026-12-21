@@ -35,6 +35,7 @@ export const it: Messages = {
         'Questo metodo di pagamento al momento non è disponibile.',
       ORDER_NOT_FOUND: 'Ordine non trovato.',
       INVALID_STATE: 'Per questo ordine non è più possibile.',
+      DOWNLOAD_UNAVAILABLE: 'Questo download non è (più) disponibile.',
       PROVIDER_UNAVAILABLE:
         'Il fornitore di pagamento al momento non è raggiungibile. Riprova tra qualche minuto.',
       BUSY: 'È già in corso una modifica. Riprova.',
@@ -127,6 +128,10 @@ export const it: Messages = {
       deliveryOn: 'Consegna: {{date}}',
       receipt: 'Mostra ricevuta',
       tracking: 'Traccia la spedizione',
+      downloads: 'Download',
+      downloadsUntil: 'Disponibile fino al {{date}}',
+      downloadsAfterPayment:
+        'I tuoi download saranno disponibili non appena riceveremo il pagamento.',
       history: 'I miei ordini',
       noOrders: 'Non hai ancora ordinato nulla.',
       items: '{{count}} articolo/i',
@@ -196,6 +201,12 @@ export const it: Messages = {
       heading: 'Grazie per il tuo ordine',
       body: 'Abbiamo ricevuto il tuo ordine. Trovi la fattura con QR-fattura tramite il link qui sotto – pagala entro il {{date}}.',
       cta: 'Vedi la fattura',
+    },
+    downloadsReady: {
+      subject: 'I tuoi download – ordine {{orderNumber}}',
+      heading: 'I tuoi download sono pronti',
+      body: 'I file del tuo ordine {{orderNumber}} sono pronti per il download.',
+      cta: 'Vai ai download',
     },
     orderPaid: {
       subject: 'Pagamento ricevuto – ordine {{orderNumber}}',

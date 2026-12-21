@@ -39,6 +39,7 @@ Amounts are integers in Rappen (`900` = CHF 9.00), VAT rates basis points
 | `lowStockThreshold` | `number` | `3` | When `stock.low` fires |
 | `allowFulfillmentDate` | `(context) => boolean \| Promise<boolean>` | – | Further limits pickup / delivery days |
 | `giftCards` | `{ validityDays? }` | no expiry | Validity of issued gift cards |
+| `downloads` | `{ expiresInDays? }` | no expiry | How long download links of digital products work |
 | `orders` | `{ generateNumber? }` | `YYMMDD-XXXXX` | Order numbers |
 | `onEvent` | `(event: ShopEvent) => void \| Promise<void>` | – | Called after state changes were persisted |
 | `logger` | `Logger` | `console.error` for errors | Log output |
@@ -292,6 +293,18 @@ and issued by hand expire this many days after they were issued.
 
 ```ts
 giftCards: { validityDays: 3 * 365 }, // about three years
+```
+
+### downloads.expiresInDays
+
+`number | null`, default `null` (no expiry). The files of a paid order's
+digital products can be downloaded for this many days after the payment
+(`paidAt`); then `downloadAccess()` reports them unavailable and the route
+answers `DOWNLOAD_UNAVAILABLE`. A whole number ≥ 1, checked at start. See
+[digital downloads](catalog.md#digital-downloads).
+
+```ts
+downloads: { expiresInDays: 30 },
 ```
 
 ## Orders

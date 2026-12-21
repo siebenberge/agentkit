@@ -210,6 +210,7 @@ export const it: AdminMessages = {
     vatGiftCard: 'I buoni regalo sono venduti senza IVA.',
     description: 'Descrizione',
     images: 'Immagini (un URL per riga)',
+    downloads: 'File da scaricare (uno per riga: nome | chiave)',
     sortOrder: 'Ordine',
     translations: 'Traduzioni',
     languages: {

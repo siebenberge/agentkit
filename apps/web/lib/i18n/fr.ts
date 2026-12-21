@@ -770,6 +770,11 @@ export const fr: Dict = {
           'Le remboursement dépasse le montant restant à rembourser, ou les cartes cadeaux de la commande ont déjà été utilisées.',
         fix: 'Remboursez au plus le montant indiqué dans le message.',
       },
+      'shopkit.DOWNLOAD_UNAVAILABLE': {
+        cause:
+          'Les fichiers de la commande ne sont pas disponibles : elle n’est pas encore payée, elle est annulée ou entièrement remboursée, ou `downloads.expiresInDays` depuis le paiement sont écoulés.',
+        fix: 'Réessayez une fois la commande payée. Pour une commande expirée, augmentez `downloads.expiresInDays` ou envoyez le fichier à la main.',
+      },
       'shopkit.DUPLICATE': {
         cause:
           'Un slug de produit, un SKU ou un code de réduction avec cette valeur existe déjà.',
