@@ -24,6 +24,7 @@ import type {
   Invoice,
   InvoiceLine,
   InvoiceReason,
+  InvoiceRefund,
   PaymentMethod,
   PendingSubscriptionEvent,
   Plan,
@@ -551,6 +552,8 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       lastError: null,
       paymentUrl: null,
       providerTransactionId: null,
+      refundedTotal: 0,
+      refunds: [],
       createdAt: date,
       updatedAt: date,
     });
@@ -2819,6 +2822,184 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     return voided;
   }
 
+  /**
+   * Pays (part of) a paid invoice back – the credit note to it. Through the
+   * provider's `refund()` when the invoice was paid there, else recorded as
+   * `manual` (a bank transfer you make yourself). The invoice stays `paid`;
+   * `refundedTotal` and `refunds` say what went back. The subscription is
+   * not touched – cancel it separately.
+   */
+  async function refundInvoice(params: {
+    invoiceId: string;
+    /** Tax included; default: everything not refunded yet. */
+    amount?: number;
+    reason?: string | null;
+    /** Only record it, also for an invoice paid through the provider. */
+    manual?: boolean;
+  }): Promise<{ invoice: Invoice; refund: InvoiceRefund }> {
+    if (
+      params.amount !== undefined &&
+      (!Number.isSafeInteger(params.amount) || params.amount <= 0)
+    ) {
+      throw new SubscriptionError(
+        'INVALID_STATE',
+        'amount must be a positive whole number (minor units)',
+      );
+    }
+
+    // 1. record it – compare-and-set on the refunded total, so two refunds
+    //    at once cannot pay back more than was paid
+    let before: Invoice | null = null;
+    let refund: InvoiceRefund | null = null;
+    let result: Invoice | null = null;
+    let viaProvider = false;
+
+    for (let attempt = 0; attempt < 5 && !result; attempt++) {
+      const invoice = await db.findOne('invoice', [
+        { field: 'id', value: params.invoiceId },
+      ]);
+
+      if (!invoice) {
+        throw new SubscriptionError('INVOICE_NOT_FOUND', 'Invoice not found');
+      }
+      if (invoice.status !== 'paid') {
+        throw new SubscriptionError(
+          'INVALID_STATE',
+          'Only paid invoices can be refunded',
+        );
+      }
+
+      const refunded = invoice.refundedTotal ?? 0;
+      const refundable = invoice.total - refunded;
+      const amount = params.amount ?? refundable;
+
+      if (amount <= 0 || amount > refundable) {
+        throw new SubscriptionError(
+          'REFUND_TOO_HIGH',
+          `At most ${refundable} can be refunded`,
+        );
+      }
+
+      const transactionId = invoice.providerTransactionId;
+
+      viaProvider =
+        params.manual !== true &&
+        transactionId !== null &&
+        !transactionId.startsWith('bank:') &&
+        provider?.refund !== undefined;
+      refund = {
+        id: generateId(),
+        amount,
+        // the VAT share of what is left, so all refunds together give back
+        // exactly the invoice's tax
+        tax:
+          amount === refundable
+            ? invoice.tax -
+              (invoice.refunds ?? []).reduce((sum, entry) => sum + entry.tax, 0)
+            : invoice.total === 0
+              ? 0
+              : Math.round((amount * invoice.tax) / invoice.total),
+        method: viaProvider ? 'provider' : 'manual',
+        providerRefundId: null,
+        reason: params.reason?.slice(0, 500) ?? null,
+        createdAt: now().toISOString(),
+      };
+      before = invoice;
+      result = await db.update(
+        'invoice',
+        [
+          { field: 'id', value: invoice.id },
+          { field: 'status', value: 'paid' },
+          { field: 'refundedTotal', value: invoice.refundedTotal ?? null },
+        ],
+        {
+          refundedTotal: refunded + amount,
+          refunds: [...(invoice.refunds ?? []), refund],
+          updatedAt: now(),
+        },
+      );
+    }
+
+    if (!result || !before || !refund) {
+      throw new SubscriptionError('BUSY', 'Invoice is changing, try again');
+    }
+
+    // 2. the money
+    if (viaProvider && provider?.refund) {
+      const recorded = refund;
+      let refundId: string;
+
+      try {
+        ({ refundId } = await provider.refund({
+          transactionId: before.providerTransactionId!,
+          amount: recorded.amount,
+          currency: before.currency,
+          reason: recorded.reason,
+        }));
+      } catch (error) {
+        logger.error(
+          { error, invoiceId: before.id },
+          'subscriptions: provider refund failed',
+        );
+        // nothing moved: take the record back
+        await rewriteRefunds(before.id, (refunds) =>
+          refunds.filter((entry) => entry.id !== recorded.id),
+        );
+
+        throw error instanceof SubscriptionError
+          ? error
+          : new SubscriptionError(
+              'PROVIDER_UNAVAILABLE',
+              'The provider refused the refund',
+            );
+      }
+
+      // the money moved: only the record of its id may fail from here on
+      recorded.providerRefundId = refundId;
+      result =
+        (await rewriteRefunds(before.id, (refunds) =>
+          refunds.map((entry) => (entry.id === recorded.id ? recorded : entry)),
+        )) ?? result;
+    }
+
+    await emit([{ type: 'invoice.refunded', invoice: result, refund }]);
+
+    return { invoice: result, refund };
+  }
+
+  /** Rewrites the refunds of an invoice (compare-and-set on the total). */
+  async function rewriteRefunds(
+    invoiceId: string,
+    change: (refunds: InvoiceRefund[]) => InvoiceRefund[],
+  ) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const current = await db.findOne('invoice', [
+        { field: 'id', value: invoiceId },
+      ]);
+
+      if (!current) return null;
+
+      const refunds = change(current.refunds ?? []);
+      const updated = await db.update(
+        'invoice',
+        [
+          { field: 'id', value: invoiceId },
+          { field: 'refundedTotal', value: current.refundedTotal ?? null },
+        ],
+        {
+          refunds,
+          refundedTotal: refunds.reduce((sum, entry) => sum + entry.amount, 0),
+          updatedAt: now(),
+        },
+      );
+
+      if (updated) return updated;
+    }
+
+    logger.error({ invoiceId }, 'subscriptions: refund record not updated');
+    return null;
+  }
+
   async function recordChargeFailure(
     invoice: Invoice,
     error: string,
@@ -4187,6 +4368,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     markInvoicePaid,
     reconcileBankPayments,
     voidInvoice,
+    refundInvoice,
     handleWebhook,
     applyProviderEvent,
     runDue,

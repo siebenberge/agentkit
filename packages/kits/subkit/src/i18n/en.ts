@@ -142,6 +142,8 @@ export const en: Messages = {
       void: 'Void',
       uncollectible: 'Written off',
       overdue: 'Overdue',
+      refunded: 'Refunded',
+      partiallyRefunded: 'Partially refunded',
     },
     subscribeDialog: {
       title: 'Book {{plan}}',
@@ -243,6 +245,13 @@ export const en: Messages = {
       cta: 'View receipt',
       dateLabel: 'Paid on',
     },
+    invoiceRefunded: {
+      subject: 'Refund for invoice {{invoiceNumber}}',
+      heading: 'We refunded you',
+      body: 'We refunded {{amount}} for your {{productName}} subscription. Depending on the payment method it can take a few days until the amount is credited.',
+      cta: 'View invoice',
+      dateLabel: 'Refunded on',
+    },
     paymentFailed: {
       subject: 'Payment for {{productName}} failed',
       heading: 'Your payment did not go through',
@@ -301,6 +310,8 @@ export const en: Messages = {
     subtotal: 'Total excl. VAT',
     vat: 'VAT {{rate}} %',
     total: 'Total',
+    refunded: 'Refunded on {{date}}',
+    balance: 'Total after refunds',
     bankTransfer:
       'Please transfer the amount to {{iban}} with the reference {{reference}} – or pay with the QR-bill.',
   },

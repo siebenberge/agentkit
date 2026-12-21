@@ -602,6 +602,7 @@ function invoiceDto(invoice: Invoice, now: Date): BillingInvoiceDto {
     status: invoice.status,
     collectionMethod: invoice.collectionMethod,
     total: invoice.total,
+    refundedTotal: invoice.refundedTotal ?? 0,
     currency: invoice.currency,
     periodStart: invoice.periodStart.toISOString(),
     periodEnd: invoice.periodEnd.toISOString(),

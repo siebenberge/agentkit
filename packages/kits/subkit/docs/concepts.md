@@ -34,15 +34,15 @@ change and the cancellation. `subscribe()` refuses a second one
 
 ### Statuses
 
-| Status | Live | Entitled | Meaning |
-|---|---|---|---|
-| `incomplete` | no | no | Card checkout started, payment not completed yet |
-| `incomplete_expired` | no | no | Checkout expired (`runDue`) or replaced by a new `subscribe` |
-| `trialing` | yes | yes | Free trial until `trialEnd` |
-| `active` | yes | yes | Paid and running |
-| `past_due` | yes | yes | A charge failed or an invoice is overdue – the plan stays unlocked (grace) |
-| `unpaid` | yes | no | Dunning is over – the plan is locked until the invoice is paid |
-| `canceled` | no | no | Ended (`endedAt`) |
+| Status               | Live | Entitled | Meaning                                                                    |
+| -------------------- | ---- | -------- | -------------------------------------------------------------------------- |
+| `incomplete`         | no   | no       | Card checkout started, payment not completed yet                           |
+| `incomplete_expired` | no   | no       | Checkout expired (`runDue`) or replaced by a new `subscribe`               |
+| `trialing`           | yes  | yes      | Free trial until `trialEnd`                                                |
+| `active`             | yes  | yes      | Paid and running                                                           |
+| `past_due`           | yes  | yes      | A charge failed or an invoice is overdue – the plan stays unlocked (grace) |
+| `unpaid`             | yes  | no       | Dunning is over – the plan is locked until the invoice is paid             |
+| `canceled`           | no   | no       | Ended (`endedAt`)                                                          |
 
 Transitions:
 
@@ -65,7 +65,7 @@ Transitions:
 Both are exported from `@agentkit.ch/subkit`:
 
 ```ts
-LIVE_STATUSES;     // ['trialing', 'active', 'past_due', 'unpaid']
+LIVE_STATUSES; // ['trialing', 'active', 'past_due', 'unpaid']
 ENTITLED_STATUSES; // ['trialing', 'active', 'past_due']
 ```
 
@@ -117,14 +117,14 @@ period that costs nothing; a plan change in the trial sends it again).
 `changePlan({ externalId, planId, interval })` decides by the yearly value
 of the prices (monthly price × 12 against the yearly price):
 
-| Case | Result |
-|---|---|
-| Same plan and interval | `unchanged` – withdraws a scheduled change and a cancellation |
-| `trialing` | `changed` at once, no invoice |
-| `past_due` / `unpaid` | `INVALID_STATE` – settle the invoice first |
-| Period over, renewal not run yet | `BUSY` – try again after `runDue()` |
-| Higher yearly value, not year → month | `changed` at once, prorated |
-| Lower or equal yearly value, or year → month | `scheduled` for `currentPeriodEnd` |
+| Case                                         | Result                                                        |
+| -------------------------------------------- | ------------------------------------------------------------- |
+| Same plan and interval                       | `unchanged` – withdraws a scheduled change and a cancellation |
+| `trialing`                                   | `changed` at once, no invoice                                 |
+| `past_due` / `unpaid`                        | `INVALID_STATE` – settle the invoice first                    |
+| Period over, renewal not run yet             | `BUSY` – try again after `runDue()`                           |
+| Higher yearly value, not year → month        | `changed` at once, prorated                                   |
+| Lower or equal yearly value, or year → month | `scheduled` for `currentPeriodEnd`                            |
 
 Proration is by time: `fraction` = share of the current period left.
 
@@ -165,10 +165,10 @@ and collected like any other invoice, dunning included.
 
 ### Collection methods
 
-| `collectionMethod` | How a period is paid |
-|---|---|
-| `charge_automatically` | A tokenized payment method (card, TWINT …) is charged at the start of every period |
-| `send_invoice` | An invoice is issued every period; the customer pays by QR-bill / bank transfer or online |
+| `collectionMethod`     | How a period is paid                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| `charge_automatically` | A tokenized payment method (card, TWINT …) is charged at the start of every period        |
+| `send_invoice`         | An invoice is issued every period; the customer pays by QR-bill / bank transfer or online |
 
 A card subscription starts with a hosted checkout: the first invoice is paid
 there and the payment method saved; the subscription goes live through the
@@ -202,10 +202,10 @@ redemptions. Your app can also apply a coupon itself with
 `subscribe()` checks the code (and `previewPromotionCode()` the same way,
 before the customer subscribes):
 
-| Check | Error |
-|---|---|
-| The code exists, is active and is for anyone or for the customer's email | `PROMOTION_CODE_INVALID` |
-| `expiresAt` is in the future, `timesRedeemed` below `maxRedemptions` | `PROMOTION_CODE_EXPIRED` |
+| Check                                                                                                                                         | Error                           |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| The code exists, is active and is for anyone or for the customer's email                                                                      | `PROMOTION_CODE_INVALID`        |
+| `expiresAt` is in the future, `timesRedeemed` below `maxRedemptions`                                                                          | `PROMOTION_CODE_EXPIRED`        |
 | The coupon is for the plan, the interval and (amount off) the currency; a `firstSubscriptionOnly` coupon only without an earlier subscription | `PROMOTION_CODE_NOT_APPLICABLE` |
 
 Unknown, deactivated and other people's codes give the same error, so a
@@ -230,10 +230,10 @@ an interval change – counts down `discount.periodsLeft` (`null` =
 forever), whether the coupon is for that period's plan and interval or
 not. A period the coupon is for gets a discount line on its invoice:
 
-| Line | Amount |
-|---|---|
-| `Basic (monthly)` | 10.00 |
-| `Welcome (−50 %)` | −5.00 |
+| Line              | Amount |
+| ----------------- | ------ |
+| `Basic (monthly)` | 10.00  |
+| `Welcome (−50 %)` | −5.00  |
 
 `couponId` is set on the discount line. An amount off is never more than
 the period's price. A trial is not invoiced, so the discount starts with
@@ -280,12 +280,12 @@ creation idempotent (`<subscriptionId>:create`,
 `<subscriptionId>:cycle:<periodStart>`, `<subscriptionId>:update:<time>`,
 `<subscriptionId>:final`).
 
-| `reason` | Created by |
-|---|---|
-| `subscription_create` | `subscribe()` – the first period (not for a trial) |
-| `subscription_cycle` | `runDue()` – every renewal, including the end of a trial |
-| `subscription_update` | `changePlan()` – the prorated difference of an upgrade |
-| `subscription_final` | The end of a subscription – usage of its last period ([`usage`](configuration.md#usage)); charged or sent although the subscription has ended |
+| `reason`              | Created by                                                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `subscription_create` | `subscribe()` – the first period (not for a trial)                                                                                            |
+| `subscription_cycle`  | `runDue()` – every renewal, including the end of a trial                                                                                      |
+| `subscription_update` | `changePlan()` – the prorated difference of an upgrade                                                                                        |
+| `subscription_final`  | The end of a subscription – usage of its last period ([`usage`](configuration.md#usage)); charged or sent although the subscription has ended |
 
 `dueAt`: card invoices are due on creation; `send_invoice` invoices at the
 end of the day `invoices.dueDays` days later (Zurich time). `attemptCount`
@@ -294,12 +294,12 @@ counts charge attempts (card) or dunning steps (invoice);
 
 ### Invoice statuses
 
-| Status | Meaning |
-|---|---|
-| `open` | Owed. Card: waiting for or in its charge. Invoice: within its term or overdue |
-| `paid` | Paid (`paidAt`; `providerTransactionId` is the provider's id, `bank:<id>` for a bank file, your reference or `null` for `markInvoicePaid` and for an invoice with nothing to pay) |
-| `void` | Not owed any more: voided by you, by an expired checkout, by an immediate cancel, or a failed upgrade charge |
-| `uncollectible` | Written off by dunning with `finalAction: 'cancel'`. Still payable |
+| Status          | Meaning                                                                                                                                                                                                                                       |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `open`          | Owed. Card: waiting for or in its charge. Invoice: within its term or overdue                                                                                                                                                                 |
+| `paid`          | Paid (`paidAt`; `providerTransactionId` is the provider's id, `bank:<id>` for a bank file, your reference or `null` for `markInvoicePaid` and for an invoice with nothing to pay). Stays `paid` after a refund: `refundedTotal` and `refunds` |
+| `void`          | Not owed any more: voided by you, by an expired checkout, by an immediate cancel, or a failed upgrade charge                                                                                                                                  |
+| `uncollectible` | Written off by dunning with `finalAction: 'cancel'`. Still payable                                                                                                                                                                            |
 
 An invoice is overdue when it is `open` and either past its due date
 (`send_invoice`) or a card charge of it failed and no charge is running.
@@ -356,12 +356,12 @@ period ends now and the next `runDue()` renews it.
 A checkout is one hosted payment page of the provider, created by
 `subscribe()` (card) or `updatePaymentMethod()`:
 
-| Checkout | Provider mode | Amount |
-|---|---|---|
-| Subscribe, no trial | `charge_and_save` | Total of the first invoice |
-| Subscribe with trial | `save` | `checkout.verificationAmount` |
-| Payment method, invoice outstanding | `charge_and_save` | Total of that invoice |
-| Payment method, nothing outstanding | `save` | `checkout.verificationAmount` |
+| Checkout                            | Provider mode     | Amount                        |
+| ----------------------------------- | ----------------- | ----------------------------- |
+| Subscribe, no trial                 | `charge_and_save` | Total of the first invoice    |
+| Subscribe with trial                | `save`            | `checkout.verificationAmount` |
+| Payment method, invoice outstanding | `charge_and_save` | Total of that invoice         |
+| Payment method, nothing outstanding | `save`            | `checkout.verificationAmount` |
 
 Statuses: `open` → `completed`, `failed` (payment declined on the page) or
 `expired` (`runDue` after `checkout.expiresInHours`). The provider

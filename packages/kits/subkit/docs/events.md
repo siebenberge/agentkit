@@ -28,21 +28,22 @@ onEvent: async (event: SubscriptionEvent) => {
 };
 ```
 
-| Type | Payload besides `customer` | Email (`createEmailNotifier`) |
-|---|---|---|
-| `subscription.activated` | `subscription` | `subscriptionActivated` / `trialStarted` (status `trialing`) |
-| `subscription.updated` | `subscription` | – |
-| `subscription.renewed` | `subscription` | – |
-| `subscription.cancel_scheduled` | `subscription` | – |
-| `subscription.trial_will_end` | `subscription`, `amount` | `trialEnding` |
-| `subscription.past_due` | `subscription` | – |
-| `subscription.unpaid` | `subscription` | – |
-| `subscription.canceled` | `subscription`, `reason?: 'unpaid'` | `subscriptionCanceled` / `subscriptionCanceledUnpaid` |
-| `invoice.created` | `invoice` | `invoiceCreated` (only `send_invoice`) |
-| `invoice.paid` | `invoice` | `paymentSucceeded` |
-| `invoice.payment_failed` | `invoice`, `error`, `final` | `paymentFailed` / `paymentFailedFinal` |
-| `invoice.overdue` | `invoice`, `final` | `invoiceOverdue` / `invoiceOverdueFinal` |
-| `payment_method.updated` | `paymentMethod` | – |
+| Type                            | Payload besides `customer`          | Email (`createEmailNotifier`)                                |
+| ------------------------------- | ----------------------------------- | ------------------------------------------------------------ |
+| `subscription.activated`        | `subscription`                      | `subscriptionActivated` / `trialStarted` (status `trialing`) |
+| `subscription.updated`          | `subscription`                      | –                                                            |
+| `subscription.renewed`          | `subscription`                      | –                                                            |
+| `subscription.cancel_scheduled` | `subscription`                      | –                                                            |
+| `subscription.trial_will_end`   | `subscription`, `amount`            | `trialEnding`                                                |
+| `subscription.past_due`         | `subscription`                      | –                                                            |
+| `subscription.unpaid`           | `subscription`                      | –                                                            |
+| `subscription.canceled`         | `subscription`, `reason?: 'unpaid'` | `subscriptionCanceled` / `subscriptionCanceledUnpaid`        |
+| `invoice.created`               | `invoice`                           | `invoiceCreated` (only `send_invoice`)                       |
+| `invoice.paid`                  | `invoice`                           | `paymentSucceeded`                                           |
+| `invoice.refunded`              | `invoice`, `refund`                 | `invoiceRefunded`                                            |
+| `invoice.payment_failed`        | `invoice`, `error`, `final`         | `paymentFailed` / `paymentFailedFinal`                       |
+| `invoice.overdue`               | `invoice`, `final`                  | `invoiceOverdue` / `invoiceOverdueFinal`                     |
+| `payment_method.updated`        | `paymentMethod`                     | –                                                            |
 
 The payloads are the stored rows after the change. `paymentMethod`
 includes the provider `token` – do not pass it on. What the emails say:
@@ -148,18 +149,25 @@ went through, an online payment link, `markInvoicePaid()` or
 set. Fires once per invoice. May be followed by `subscription.updated` when
 it settled the last overdue invoice.
 
+### `invoice.refunded`
+
+`refundInvoice()` paid (part of) a paid invoice back. `refund` is the new
+`InvoiceRefund` (`amount`, `tax`, `method`, `providerRefundId`, `reason`,
+`createdAt`); `invoice.refundedTotal` is what went back so far. Not fired
+when the provider refused the refund.
+
 ### `invoice.payment_failed`
 
 A charge of the saved payment method was declined – in `runDue()`, by the
 status check of a pending charge, or by the provider's webhook for that
 charge.
 
-| Field | Description |
-|---|---|
-| `error` | The provider's message, e.g. `Charge declined`, `No payment method on file` |
-| `final` | `true` when no retry is left – the subscription goes `unpaid` or is canceled |
-| `invoice.nextAttemptAt` | Next attempt (`null` when final) |
-| `invoice.status` | `uncollectible` when final with `finalAction: 'cancel'` |
+| Field                   | Description                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| `error`                 | The provider's message, e.g. `Charge declined`, `No payment method on file`  |
+| `final`                 | `true` when no retry is left – the subscription goes `unpaid` or is canceled |
+| `invoice.nextAttemptAt` | Next attempt (`null` when final)                                             |
+| `invoice.status`        | `uncollectible` when final with `finalAction: 'cancel'`                      |
 
 Not fired for provider outages (postponed silently), for a declined upgrade
 charge (`changePlan` throws `PAYMENT_FAILED`) or a declined payment on a
@@ -194,10 +202,10 @@ notification for a known token fires nothing.
 
 Events of one call arrive in this order, for example:
 
-| Call | Events |
-|---|---|
-| Card checkout completed | `payment_method.updated`, `subscription.activated`, `invoice.paid` |
-| `subscribe()` by invoice | `subscription.activated`, `invoice.created` |
-| Renewal in `runDue()` | `subscription.renewed`, `invoice.created`, then `invoice.paid` or `invoice.payment_failed` (+ `subscription.past_due`) |
-| Last card retry declined | `invoice.payment_failed` (`final: true`), `subscription.unpaid` |
-| `markInvoicePaid()` of the overdue invoice | `invoice.paid`, `subscription.updated` |
+| Call                                       | Events                                                                                                                 |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| Card checkout completed                    | `payment_method.updated`, `subscription.activated`, `invoice.paid`                                                     |
+| `subscribe()` by invoice                   | `subscription.activated`, `invoice.created`                                                                            |
+| Renewal in `runDue()`                      | `subscription.renewed`, `invoice.created`, then `invoice.paid` or `invoice.payment_failed` (+ `subscription.past_due`) |
+| Last card retry declined                   | `invoice.payment_failed` (`final: true`), `subscription.unpaid`                                                        |
+| `markInvoicePaid()` of the overdue invoice | `invoice.paid`, `subscription.updated`                                                                                 |

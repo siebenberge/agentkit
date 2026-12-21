@@ -134,6 +134,31 @@ describe.skipIf(!url)('drizzleAdapter (postgres)', () => {
     for (const event of events) await subs.applyProviderEvent(event);
   }
 
+  it('records refunds and refuses more than was paid at once', async () => {
+    await subs.upsertCustomer({
+      externalId: 'acc_r',
+      email: 'r@b.ch',
+      name: 'R',
+    });
+    await applyAll(await cardCheckout('acc_r', 'tok_r'));
+
+    const [invoice] = await subs.listInvoices('acc_r');
+    const results = await Promise.allSettled(
+      [1, 2, 3].map(() =>
+        subs.refundInvoice({ invoiceId: invoice!.id, amount: 1000 }),
+      ),
+    );
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+
+    const [after] = await subs.listInvoices('acc_r');
+
+    expect(after).toMatchObject({ status: 'paid', refundedTotal: 1000 });
+    expect(after!.refunds).toEqual([
+      expect.objectContaining({ amount: 1000, method: 'manual' }),
+    ]);
+  });
+
   it('creates one subscription for concurrent subscribes', async () => {
     await subs.upsertCustomer({
       externalId: 'acc_c',

@@ -650,6 +650,11 @@ export const de: Dict = {
         cause: '`createPromotionCode` mit einem Code, den es schon gibt.',
         fix: 'Einen anderen Code wählen oder `code` weglassen, dann wird einer erzeugt.',
       },
+      'subkit.REFUND_TOO_HIGH': {
+        cause:
+          '`refundInvoice` mit einem Betrag, der höher ist als das, was von der Rechnung noch nicht zurückerstattet wurde.',
+        fix: 'Höchstens den Betrag aus der Meldung zurückerstatten oder `amount` weglassen, dann wird der ganze Rest erstattet.',
+      },
       'shopkit.PRODUCT_NOT_FOUND': {
         cause: 'Kein Produkt mit dieser Id oder diesem Slug.',
         fix: 'Id oder Slug prüfen. Archivierte Produkte gibt es nur im Backoffice.',

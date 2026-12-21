@@ -1,6 +1,7 @@
 import { isQRReferenceValid, isSCORReferenceValid } from 'swissqrbill/utils';
 import { describe, expect, it } from 'vitest';
 
+import { renderInvoiceHtml } from '../invoice/render';
 import { swissPaymentReference } from '../invoice/swiss-qr-bill';
 import type { Customer, Invoice, SubscriptionEvent } from '../types';
 import {
@@ -43,6 +44,8 @@ const invoice: Invoice = {
   lastError: null,
   paymentUrl: null,
   providerTransactionId: null,
+  refundedTotal: 0,
+  refunds: [],
   createdAt: new Date('2026-01-01'),
   updatedAt: new Date('2026-01-01'),
 };
@@ -173,6 +176,56 @@ describe('emails', () => {
 
     expect(sent).toHaveLength(1);
     expect(sent[0]?.text).toMatch(/We received CHF.0\.00/);
+  });
+
+  it('confirms a refund and shows it on the invoice', async () => {
+    const sent: BillingEmailMessage[] = [];
+    const notify = createEmailNotifier({
+      productName: 'Membear',
+      send: (message) => {
+        sent.push(message);
+      },
+      locale: 'de',
+      links: { billing: () => 'https://app.example/billing' },
+    });
+    const refund = {
+      id: 'rf_1',
+      amount: 4000,
+      tax: 300,
+      method: 'provider' as const,
+      providerRefundId: 'zr_1',
+      reason: null,
+      createdAt: '2026-02-03T10:00:00.000Z',
+    };
+    const refunded: Invoice = {
+      ...invoice,
+      status: 'paid',
+      paidAt: new Date('2026-01-01'),
+      refundedTotal: 4000,
+      refunds: [refund],
+    };
+
+    await notify({
+      type: 'invoice.refunded',
+      invoice: refunded,
+      refund,
+      customer,
+    });
+
+    expect(sent[0]?.subject).toBe('Rückerstattung zu Rechnung MB-2026-000042');
+    expect(sent[0]?.text).toMatch(/CHF.40\.00/);
+    expect(sent[0]?.text).toContain('03.02.2026');
+
+    const html = renderInvoiceHtml({
+      invoice: refunded,
+      customer,
+      seller: { name: 'Membear GmbH' },
+      locale: 'de',
+    });
+
+    expect(html).toContain('Teilweise zurückerstattet');
+    expect(html).toContain('Zurückerstattet am 03.02.2026');
+    expect(html).toContain('Total nach Rückerstattung');
   });
 
   it('announces the trial and reminds before it ends', async () => {

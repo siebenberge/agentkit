@@ -142,6 +142,8 @@ export const it: Messages = {
       void: 'Annullata',
       uncollectible: 'Ammortizzata',
       overdue: 'Scaduta',
+      refunded: 'Rimborsata',
+      partiallyRefunded: 'Rimborsata in parte',
     },
     subscribeDialog: {
       title: 'Sottoscrivi {{plan}}',
@@ -243,6 +245,13 @@ export const it: Messages = {
       cta: 'Vedi ricevuta',
       dateLabel: 'Pagato il',
     },
+    invoiceRefunded: {
+      subject: 'Rimborso della fattura {{invoiceNumber}}',
+      heading: 'Ti abbiamo rimborsato',
+      body: 'Ti abbiamo rimborsato {{amount}} per il tuo abbonamento {{productName}}. A seconda del mezzo di pagamento ci vogliono alcuni giorni prima che l’importo venga accreditato.',
+      cta: 'Vedi fattura',
+      dateLabel: 'Rimborsato il',
+    },
     paymentFailed: {
       subject: 'Pagamento per {{productName}} non riuscito',
       heading: 'Il tuo pagamento non è andato a buon fine',
@@ -301,6 +310,8 @@ export const it: Messages = {
     subtotal: 'Totale IVA esclusa',
     vat: 'IVA {{rate}} %',
     total: 'Totale',
+    refunded: 'Rimborsato il {{date}}',
+    balance: 'Totale dopo il rimborso',
     bankTransfer:
       'Versa l’importo su {{iban}} con il riferimento {{reference}} – oppure paga con la QR-fattura.',
   },

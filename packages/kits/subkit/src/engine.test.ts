@@ -3122,3 +3122,168 @@ describe('usage', () => {
     expect(ctx.charges).toHaveLength(0);
   });
 });
+
+describe('refunds', () => {
+  function withRefunds(fail = false) {
+    const refunds: Parameters<NonNullable<PaymentProvider['refund']>>[0][] = [];
+    const ctx = setup();
+
+    ctx.provider.refund = (params) => {
+      refunds.push(params);
+      return fail
+        ? Promise.reject(new Error('HTTP 500'))
+        : Promise.resolve({ refundId: `rf_${refunds.length}` });
+    };
+
+    return { ctx, refunds };
+  }
+
+  it('refunds a card invoice in parts through the provider', async () => {
+    const { ctx, refunds } = withRefunds();
+
+    await subscribeWithCard(ctx);
+    const invoice = ctx.database.tables.invoice[0]!;
+
+    const first = await ctx.subs.refundInvoice({
+      invoiceId: invoice.id,
+      amount: 400,
+      reason: 'Goodwill',
+    });
+
+    expect(refunds).toEqual([
+      {
+        transactionId: 'tx_first',
+        amount: 400,
+        currency: 'CHF',
+        reason: 'Goodwill',
+      },
+    ]);
+    expect(first.refund).toMatchObject({
+      amount: 400,
+      tax: 30,
+      method: 'provider',
+      providerRefundId: 'rf_1',
+    });
+    expect(first.invoice).toMatchObject({ status: 'paid', refundedTotal: 400 });
+
+    // the rest: the VAT shares add up to the invoice's tax
+    const rest = await ctx.subs.refundInvoice({ invoiceId: invoice.id });
+
+    expect(rest.refund).toMatchObject({ amount: 600, tax: 45 });
+    expect(rest.invoice.refundedTotal).toBe(1000);
+    expect(
+      rest.invoice.refunds?.map((entry) => entry.providerRefundId),
+    ).toEqual(['rf_1', 'rf_2']);
+    expect(
+      ctx.events.filter((event) => event.type === 'invoice.refunded'),
+    ).toHaveLength(2);
+
+    await expect(
+      ctx.subs.refundInvoice({ invoiceId: invoice.id, amount: 1 }),
+    ).rejects.toMatchObject({ code: 'REFUND_TOO_HIGH' });
+    // the subscription is not touched
+    expect((await ctx.subs.getOverview('acc_1')).subscription?.status).toBe(
+      'active',
+    );
+  });
+
+  it('records a refund of a bank payment as manual', async () => {
+    const { ctx, refunds } = withRefunds();
+
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+    const invoiceId =
+      result.type === 'subscribed' ? result.invoice!.id : 'missing';
+
+    await expect(ctx.subs.refundInvoice({ invoiceId })).rejects.toMatchObject({
+      code: 'INVALID_STATE',
+    });
+
+    await ctx.subs.markInvoicePaid({ invoiceId, transactionId: 'bank:1' });
+    await expect(
+      ctx.subs.refundInvoice({ invoiceId, amount: 1200 }),
+    ).rejects.toMatchObject({ code: 'REFUND_TOO_HIGH' });
+
+    const { refund } = await ctx.subs.refundInvoice({ invoiceId, amount: 500 });
+
+    expect(refund).toMatchObject({ method: 'manual', providerRefundId: null });
+    expect(refunds).toHaveLength(0);
+  });
+
+  it('takes the record back when the provider refuses', async () => {
+    const { ctx } = withRefunds(true);
+
+    await subscribeWithCard(ctx);
+    const invoice = ctx.database.tables.invoice[0]!;
+
+    await expect(
+      ctx.subs.refundInvoice({ invoiceId: invoice.id }),
+    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+
+    expect(ctx.database.tables.invoice[0]).toMatchObject({
+      refundedTotal: 0,
+      refunds: [],
+    });
+    expect(
+      ctx.events.filter((event) => event.type === 'invoice.refunded'),
+    ).toHaveLength(0);
+
+    // `manual` records it without the provider
+    const { refund } = await ctx.subs.refundInvoice({
+      invoiceId: invoice.id,
+      manual: true,
+    });
+
+    expect(refund).toMatchObject({ method: 'manual', amount: 1000 });
+  });
+
+  it('refunds an invoice stored before 0.6 (no refund fields)', async () => {
+    const { ctx } = withRefunds();
+
+    await subscribeWithCard(ctx);
+    const row = ctx.database.tables.invoice[0]! as unknown as Record<
+      string,
+      unknown
+    >;
+
+    delete row.refundedTotal;
+    delete row.refunds;
+
+    const { invoice } = await ctx.subs.refundInvoice({
+      invoiceId: row.id as string,
+      amount: 100,
+    });
+
+    expect(invoice).toMatchObject({ refundedTotal: 100 });
+    expect(invoice.refunds).toHaveLength(1);
+  });
+
+  it('pays back no more than was paid when two refunds run at once', async () => {
+    const { ctx, refunds } = withRefunds();
+
+    await subscribeWithCard(ctx);
+    const invoice = ctx.database.tables.invoice[0]!;
+
+    const results = await Promise.allSettled([
+      ctx.subs.refundInvoice({ invoiceId: invoice.id, amount: 700 }),
+      ctx.subs.refundInvoice({ invoiceId: invoice.id, amount: 700 }),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    expect(refunds).toHaveLength(1);
+    expect(ctx.database.tables.invoice[0]!.refundedTotal).toBe(700);
+  });
+});

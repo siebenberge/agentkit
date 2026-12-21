@@ -144,6 +144,8 @@ export const de = {
       void: 'Storniert',
       uncollectible: 'Abgeschrieben',
       overdue: 'Überfällig',
+      refunded: 'Zurückerstattet',
+      partiallyRefunded: 'Teilweise zurückerstattet',
     },
     subscribeDialog: {
       title: '{{plan}} buchen',
@@ -246,6 +248,13 @@ export const de = {
       cta: 'Quittung ansehen',
       dateLabel: 'Bezahlt am',
     },
+    invoiceRefunded: {
+      subject: 'Rückerstattung zu Rechnung {{invoiceNumber}}',
+      heading: 'Wir haben dir Geld zurückerstattet',
+      body: 'Wir haben dir {{amount}} für dein {{productName}}-Abo zurückerstattet. Je nach Zahlungsmittel dauert es einige Tage, bis der Betrag gutgeschrieben ist.',
+      cta: 'Rechnung ansehen',
+      dateLabel: 'Erstattet am',
+    },
     paymentFailed: {
       subject: 'Zahlung für {{productName}} fehlgeschlagen',
       heading: 'Deine Zahlung hat nicht geklappt',
@@ -304,6 +313,8 @@ export const de = {
     subtotal: 'Total exkl. MWST',
     vat: 'MWST {{rate}} %',
     total: 'Total',
+    refunded: 'Zurückerstattet am {{date}}',
+    balance: 'Total nach Rückerstattung',
     bankTransfer:
       'Bitte überweise den Betrag auf {{iban}} mit der Referenz {{reference}} – oder bezahle mit dem QR-Einzahlungsschein.',
   },

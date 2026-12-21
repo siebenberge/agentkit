@@ -142,6 +142,8 @@ export const fr: Messages = {
       void: 'Annulée',
       uncollectible: 'Amortie',
       overdue: 'En retard',
+      refunded: 'Remboursée',
+      partiallyRefunded: 'Partiellement remboursée',
     },
     subscribeDialog: {
       title: 'Souscrire {{plan}}',
@@ -244,6 +246,13 @@ export const fr: Messages = {
       cta: 'Voir la quittance',
       dateLabel: 'Payé le',
     },
+    invoiceRefunded: {
+      subject: 'Remboursement de la facture {{invoiceNumber}}',
+      heading: 'Nous t’avons remboursé',
+      body: 'Nous t’avons remboursé {{amount}} pour ton abonnement {{productName}}. Selon le moyen de paiement, il faut quelques jours pour que le montant soit crédité.',
+      cta: 'Voir la facture',
+      dateLabel: 'Remboursé le',
+    },
     paymentFailed: {
       subject: 'Le paiement pour {{productName}} a échoué',
       heading: 'Ton paiement n’a pas abouti',
@@ -302,6 +311,8 @@ export const fr: Messages = {
     subtotal: 'Total hors TVA',
     vat: 'TVA {{rate}} %',
     total: 'Total',
+    refunded: 'Remboursé le {{date}}',
+    balance: 'Total après remboursement',
     bankTransfer:
       'Merci de virer le montant sur {{iban}} avec la référence {{reference}} – ou de payer avec la QR-facture.',
   },

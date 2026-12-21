@@ -54,7 +54,13 @@ export function renderInvoiceHtml(options: RenderInvoiceOptions): string {
     invoice.collectionMethod === 'send_invoice' &&
     options.paymentSlip;
   const title = invoice.status === 'paid' ? t.receipt : t.invoice;
-  const statusLabel = m.ui.invoiceStatus[invoice.status];
+  const refundedAll =
+    invoice.status === 'paid' && (invoice.refundedTotal ?? 0) > 0
+      ? (invoice.refundedTotal ?? 0) >= invoice.total
+        ? 'refunded'
+        : 'partiallyRefunded'
+      : null;
+  const statusLabel = m.ui.invoiceStatus[refundedAll ?? invoice.status];
 
   let slipSvg: string | null = null;
 
@@ -95,6 +101,14 @@ export function renderInvoiceHtml(options: RenderInvoiceOptions): string {
 
   if (isOpen) meta.push([t.dueDate, date(invoice.dueAt)]);
   if (invoice.paidAt) meta.push([t.paidAt, date(invoice.paidAt)]);
+
+  const refundRows = (invoice.refunds ?? [])
+    .map(
+      (refund) =>
+        `<tr><td class="muted">${e(interpolate(t.refunded, { date: formatDate(new Date(refund.createdAt), locale) }))}</td><td class="num">${money(-refund.amount)}</td></tr>`,
+    )
+    .join('');
+  const refundedTotal = invoice.refundedTotal ?? 0;
 
   const lines = invoice.lines
     .map(
@@ -175,6 +189,8 @@ export function renderInvoiceHtml(options: RenderInvoiceOptions): string {
       <tr><td class="muted">${e(t.subtotal)}</td><td class="num">${money(invoice.subtotal)}</td></tr>
       <tr><td class="muted">${e(interpolate(t.vat, { rate: (invoice.taxRateBps / 100).toFixed(1) }))}</td><td class="num">${money(invoice.tax)}</td></tr>
       <tr class="total"><td>${e(t.total)}</td><td class="num">${money(invoice.total)}</td></tr>
+      ${refundRows}
+      ${refundedTotal > 0 ? `<tr class="total"><td>${e(t.balance)}</td><td class="num">${money(invoice.total - refundedTotal)}</td></tr>` : ''}
     </tfoot>
   </table>
 
