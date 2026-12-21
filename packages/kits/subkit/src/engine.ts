@@ -2363,7 +2363,18 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     const { subscription } = await requireLiveSubscription(params.externalId);
 
     if (subscription.status === 'paused') {
-      if ((await renew(subscription)) !== 'renewed') {
+      // what the paused subscription still owes is paid first
+      if (await findOverdueInvoice(subscription.customerId)) {
+        throw new SubscriptionError(
+          'OVERDUE_INVOICE',
+          'An invoice of the customer is overdue – it has to be paid first',
+        );
+      }
+
+      const result = await renew(subscription);
+
+      // `canceled`: its plan cannot be bought any more, so it ended
+      if (result !== 'renewed' && result !== 'canceled') {
         throw new SubscriptionError(
           'BUSY',
           'The subscription is changing, try again',
@@ -4171,6 +4182,11 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     }
 
     if (!renewable) return 'skipped';
+
+    // a paused subscription resumes once what it owes is paid
+    if (resuming && (await findOverdueInvoice(subscription.customerId))) {
+      return 'skipped';
+    }
 
     // a scheduled pause starts instead of the next period
     if (subscription.pauseAt && !resuming) {

@@ -287,9 +287,12 @@ resume(params: { externalId: string }): Promise<Subscription>
 Withdraws a cancellation or a scheduled pause at the period end. A
 `paused` subscription resumes now: a new period starts today (the billing
 date moves to today) and is invoiced like a renewal – a card invoice is
-charged by the next `runDue()`. Without any of these it returns the
-subscription unchanged. Errors: `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`,
-`BUSY`. Events: `subscription.updated`; when a pause ends
+charged by the next `runDue()`. While an invoice of the customer is
+overdue it stays paused (`OVERDUE_INVOICE`; `runDue()` resumes it on
+`resumesAt` only once it is paid). When its plan or price is no longer in
+`plans`, it ends instead and the `canceled` subscription is returned.
+Without any of these it returns the subscription unchanged. Errors:
+`CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`, `OVERDUE_INVOICE`, `BUSY`. Events: `subscription.updated`; when a pause ends
 `subscription.resumed` and `invoice.created`.
 
 ### `pause()`
@@ -738,7 +741,7 @@ The message does not contain the link, so you can show it to customers.
 | [`BUSY`](https://agentkit.ch/errors#subkit-BUSY) | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `payInvoice`, `refundInvoice` |
 | [`INVOICE_NOT_FOUND`](https://agentkit.ch/errors#subkit-INVOICE_NOT_FOUND) | `payInvoice`, `markInvoicePaid`, `refundInvoice` |
 | [`REFUND_TOO_HIGH`](https://agentkit.ch/errors#subkit-REFUND_TOO_HIGH) | `refundInvoice` |
-| [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe` |
+| [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe`, `resume` |
 | [`WEBHOOK_INVALID`](https://agentkit.ch/errors#subkit-WEBHOOK_INVALID) | `applyProviderEvent`, providers' `parseWebhook` |
 | [`RATE_LIMITED`](https://agentkit.ch/errors#subkit-RATE_LIMITED) | Webhook verification refused by `beforeVerify` |
 | [`COUPON_NOT_FOUND`](https://agentkit.ch/errors#subkit-COUPON_NOT_FOUND) | `subscribe`, `createPromotionCode` |
