@@ -54,7 +54,8 @@ const INSTRUCTIONS = `Billing of this app (subkit): plans, subscriptions and inv
  * `app/api/billing-mcp/route.ts`: `export const POST = handler`.
  *
  * Tools: list_plans, find_customers, get_billing, get_invoice, change_plan,
- * cancel_subscription, resume_subscription, switch_to_invoice,
+ * cancel_subscription, resume_subscription, pause_subscription,
+ * switch_to_invoice,
  * mark_invoice_paid, void_invoice, refund_invoice, list_coupons, list_promotion_codes,
  * create_promotion_code, deactivate_promotion_code.
  */
@@ -246,7 +247,7 @@ export function subscriptionTools(subscriptions: Subscriptions): McpTool[] {
       name: 'resume_subscription',
       title: 'Resume subscription',
       description:
-        'Undo a cancellation at the period end while the period is still running.',
+        'Undo a cancellation or a scheduled pause while the period is still running, or end a pause now (a new period starts today and is invoiced).',
       inputSchema: {
         type: 'object',
         properties: { externalId },
@@ -260,6 +261,41 @@ export function subscriptionTools(subscriptions: Subscriptions): McpTool[] {
         });
 
         return { success: true };
+      },
+    },
+    {
+      name: 'pause_subscription',
+      title: 'Pause subscription',
+      description:
+        'Pause an active subscription at the end of the paid period: no invoices while paused, the plan is locked. It resumes on resumesAt, or with resume_subscription. Confirm with the user first.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          externalId,
+          resumesAt: {
+            type: 'string',
+            description:
+              'ISO 8601 date-time after the period end; omit to pause until resumed.',
+          },
+        },
+        required: ['externalId'],
+        additionalProperties: false,
+      },
+      annotations: { readOnlyHint: false, idempotentHint: true },
+      run: async (args) => {
+        const resumesAt = optionalString(args, 'resumesAt');
+        const date = resumesAt ? new Date(resumesAt) : null;
+
+        if (date && Number.isNaN(date.getTime())) {
+          throw new ToolInputError('"resumesAt" must be an ISO 8601 date-time');
+        }
+
+        return {
+          subscription: await subscriptions.pause({
+            externalId: requiredString(args, 'externalId'),
+            resumesAt: date,
+          }),
+        };
       },
     },
     {

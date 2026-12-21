@@ -42,6 +42,7 @@ export const LIVE_STATUSES: SubscriptionStatus[] = [
   'active',
   'past_due',
   'unpaid',
+  'paused',
 ];
 
 /** Statuses that unlock the plan's features. */
@@ -221,6 +222,8 @@ export type BankReconciliation = {
 export type RunDueSummary = {
   expiredCheckouts: number;
   renewed: number;
+  /** Scheduled pauses that started. */
+  paused: number;
   canceled: number;
   charged: number;
   failed: number;
@@ -1657,6 +1660,9 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         scheduledPlanId: null,
         scheduledInterval: null,
         scheduledQuantity: null,
+        pauseAt: null,
+        pausedAt: null,
+        resumesAt: null,
         discount: first ? first.discount : redeemed,
         createdAt: date,
         updatedAt: date,
@@ -1917,6 +1923,13 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       throw new SubscriptionError(
         'INVALID_STATE',
         'Settle the open invoice before changing the plan',
+      );
+    }
+
+    if (subscription.status === 'paused') {
+      throw new SubscriptionError(
+        'INVALID_STATE',
+        'Resume the subscription before changing the plan',
       );
     }
 
@@ -2315,13 +2328,20 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     const { subscription } = await requireLiveSubscription(params.externalId);
     const date = now();
 
-    if (params.immediately || subscription.status === 'unpaid') {
+    // nothing paid is left of a paused subscription: it ends now
+    if (
+      params.immediately ||
+      subscription.status === 'unpaid' ||
+      subscription.status === 'paused'
+    ) {
       return endSubscription(subscription);
     }
 
     const updated = await updateSubscription(subscription, {
       cancelAtPeriodEnd: true,
       canceledAt: date,
+      pauseAt: null,
+      resumesAt: null,
       scheduledPlanId: null,
       scheduledInterval: null,
       scheduledQuantity: null,
@@ -2334,17 +2354,85 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     return updated;
   }
 
+  /**
+   * Takes back a cancellation or a scheduled pause, or ends a pause now: a
+   * paused subscription starts a new period today and is invoiced for it.
+   */
   async function resume(params: { externalId: string }) {
     const { subscription } = await requireLiveSubscription(params.externalId);
 
-    if (!subscription.cancelAtPeriodEnd) return subscription;
+    if (subscription.status === 'paused') {
+      if ((await renew(subscription)) !== 'renewed') {
+        throw new SubscriptionError(
+          'BUSY',
+          'The subscription is changing, try again',
+        );
+      }
+
+      return (await db.findOne('subscription', [
+        { field: 'id', value: subscription.id },
+      ]))!;
+    }
+
+    if (!subscription.cancelAtPeriodEnd && !subscription.pauseAt) {
+      return subscription;
+    }
 
     const updated = await updateSubscription(subscription, {
       cancelAtPeriodEnd: false,
       canceledAt: null,
+      pauseAt: null,
+      resumesAt: null,
     });
 
     await emit([{ type: 'subscription.updated', subscription: updated }]);
+
+    return updated;
+  }
+
+  /**
+   * Pauses the subscription at the end of the paid period: no invoices
+   * while paused, the plan is locked (default plan's entitlements). It
+   * resumes on `resumesAt` (`runDue`) or with `resume()`, with a new period
+   * from that day. Only an `active` subscription can pause.
+   */
+  async function pause(params: {
+    externalId: string;
+    /** `null` / omitted = until `resume()`. Must be after the period end. */
+    resumesAt?: Date | null;
+  }) {
+    const { subscription } = await requireLiveSubscription(params.externalId);
+
+    if (subscription.status !== 'active') {
+      throw new SubscriptionError(
+        'INVALID_STATE',
+        'Only an active subscription can be paused',
+      );
+    }
+
+    const resumesAt = params.resumesAt ?? null;
+
+    if (
+      resumesAt &&
+      (Number.isNaN(resumesAt.getTime()) ||
+        resumesAt.getTime() <= subscription.currentPeriodEnd.getTime())
+    ) {
+      throw new SubscriptionError(
+        'INVALID_STATE',
+        'resumesAt must be after the end of the current period',
+      );
+    }
+
+    const updated = await updateSubscription(subscription, {
+      pauseAt: subscription.currentPeriodEnd,
+      resumesAt,
+      cancelAtPeriodEnd: false,
+      canceledAt: null,
+    });
+
+    await emit([
+      { type: 'subscription.pause_scheduled', subscription: updated },
+    ]);
 
     return updated;
   }
@@ -3821,6 +3909,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     const summary: RunDueSummary = {
       expiredCheckouts: 0,
       renewed: 0,
+      paused: 0,
       canceled: 0,
       charged: 0,
       failed: 0,
@@ -3878,6 +3967,16 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       limit,
     });
 
+    // paused subscriptions whose resume date came
+    const resumingPaused = await db.findMany('subscription', {
+      where: [
+        { field: 'status', value: 'paused' },
+        { field: 'resumesAt', operator: 'lte', value: now() },
+      ],
+      sortBy: { field: 'resumesAt', direction: 'asc' },
+      limit,
+    });
+
     const endingWhileOverdue = await db.findMany('subscription', {
       where: [
         { field: 'status', operator: 'in', value: ['past_due', 'unpaid'] },
@@ -3887,11 +3986,16 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       limit,
     });
 
-    for (const subscription of [...renewing, ...endingWhileOverdue]) {
+    for (const subscription of [
+      ...renewing,
+      ...resumingPaused,
+      ...endingWhileOverdue,
+    ]) {
       try {
         const result = await renew(subscription);
 
         if (result === 'renewed') summary.renewed += 1;
+        if (result === 'paused') summary.paused += 1;
         if (result === 'canceled') summary.canceled += 1;
       } catch (error) {
         logger.error(
@@ -3944,6 +4048,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     summary.saturated = [
       staleCheckouts,
       renewing,
+      resumingPaused,
       endingWhileOverdue,
       trialsEnding,
       due,
@@ -4016,11 +4121,14 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
   async function renew(
     subscription: Subscription,
-  ): Promise<'renewed' | 'canceled' | 'skipped'> {
+  ): Promise<'renewed' | 'paused' | 'canceled' | 'skipped'> {
     // past_due / unpaid subscriptions are not renewed until the invoice is
     // settled – except when they are meant to end anyway
+    const resuming = subscription.status === 'paused';
     const renewable =
-      subscription.status === 'active' || subscription.status === 'trialing';
+      subscription.status === 'active' ||
+      subscription.status === 'trialing' ||
+      resuming;
 
     // the batch was read before: a change made since (resume, plan change)
     // wins – the subscription is renewed with it by the next run
@@ -4037,6 +4145,30 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     }
 
     if (!renewable) return 'skipped';
+
+    // a scheduled pause starts instead of the next period
+    if (subscription.pauseAt && !resuming) {
+      const paused = await db.update(
+        'subscription',
+        [
+          { field: 'id', value: subscription.id },
+          { field: 'status', value: 'active' },
+          { field: 'updatedAt', value: unchangedSince },
+        ],
+        {
+          status: 'paused',
+          pausedAt: subscription.currentPeriodEnd,
+          pauseAt: null,
+          updatedAt: nextUpdatedAt(subscription),
+        },
+      );
+
+      if (!paused) return 'skipped';
+
+      await emit([{ type: 'subscription.paused', subscription: paused }]);
+
+      return 'paused';
+    }
 
     const planId = subscription.scheduledPlanId ?? subscription.planId;
     const interval = subscription.scheduledInterval ?? subscription.interval;
@@ -4069,10 +4201,10 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
     const reanchor =
       interval !== subscription.interval || subscription.status === 'trialing';
-    const anchor = reanchor
-      ? subscription.currentPeriodEnd
-      : subscription.billingAnchor;
-    const periodStart = subscription.currentPeriodEnd;
+    // after a pause the new period starts the day it resumes
+    const periodStart = resuming ? now() : subscription.currentPeriodEnd;
+    const anchor =
+      reanchor || resuming ? periodStart : subscription.billingAnchor;
     const periodEnd = nextPeriodEnd(anchor, interval, periodStart);
     const customer = await getCustomerById(subscription.customerId);
     // usage of the period that ended, charged with the next one
@@ -4102,11 +4234,17 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         [
           { field: 'id', value: subscription.id },
           { field: 'currentPeriodEnd', value: subscription.currentPeriodEnd },
-          { field: 'status', operator: 'in', value: ['active', 'trialing'] },
+          {
+            field: 'status',
+            operator: 'in',
+            value: ['active', 'trialing', 'paused'],
+          },
           { field: 'updatedAt', value: unchangedSince },
         ],
         {
           status: 'active',
+          pausedAt: null,
+          resumesAt: null,
           planId,
           interval,
           unitAmount: price.amount,
@@ -4148,7 +4286,10 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     if (!result) return 'skipped';
 
     await emit([
-      { type: 'subscription.renewed', subscription: result.renewed },
+      {
+        type: resuming ? 'subscription.resumed' : 'subscription.renewed',
+        subscription: result.renewed,
+      },
       ...invoiceCreatedEvents(result.invoice, customer),
     ]);
 
@@ -4445,6 +4586,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     changePlan,
     cancel,
     resume,
+    pause,
     updatePaymentMethod,
     switchToInvoice,
     payInvoice,

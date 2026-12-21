@@ -36,6 +36,12 @@ export type BillingSubscriptionDto = {
   quantity: number;
   /** Fewer seats from the end of the period. */
   scheduledQuantity: number | null;
+  /** A scheduled pause starts here (the period end). */
+  pauseAt: string | null;
+  /** Paused since (status `paused`). */
+  pausedAt: string | null;
+  /** A pause ends here; `null` = until resumed. */
+  resumesAt: string | null;
   currentPeriodStart: string;
   currentPeriodEnd: string;
   trialEnd: string | null;

@@ -41,6 +41,7 @@ database table and component – is in `docs/` of the package (also in
 
 - subkit (`@agentkit.ch/subkit`, preview): subscriptions, plans, trials, proration,
   seats per subscription (`quantity`, more seats prorated now, fewer at the period end),
+  pausing (`pause()` at the period end, not billed while paused, resumes on a date or by hand),
   coupons and promotion codes (percent or amount off for n periods, personal
   codes bound to an email), usage-based charges per period (`usage` option, e.g.
   orders over the included volume), card or invoice billing, dunning, refunds

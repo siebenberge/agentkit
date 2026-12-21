@@ -27,6 +27,8 @@ export type SubscriptionStatus =
   | 'past_due'
   /** Dunning exhausted – the plan is locked until the invoice is paid. */
   | 'unpaid'
+  /** Paused by `pause()`: not billed, the plan is locked until it resumes. */
+  | 'paused'
   | 'canceled';
 
 export type InvoiceStatus = 'open' | 'paid' | 'void' | 'uncollectible';
@@ -211,6 +213,15 @@ export type Subscription = {
   /** Fewer seats from the end of the period; `null` (or missing) otherwise. */
   scheduledQuantity: number | null;
   /**
+   * `pause()` takes effect here (the current period end); `null` (or
+   * missing in rows before 0.8) when no pause is scheduled.
+   */
+  pauseAt: Date | null;
+  /** When a paused subscription started its pause; `null` otherwise. */
+  pausedAt: Date | null;
+  /** When `runDue` resumes it; `null` = until `resume()`. */
+  resumesAt: Date | null;
+  /**
    * Coupon of the subscription while it discounts periods; `null` (or
    * missing in rows written before 0.3) otherwise.
    */
@@ -337,6 +348,9 @@ type EventPayload =
   | { type: 'subscription.updated'; subscription: Subscription }
   | { type: 'subscription.renewed'; subscription: Subscription }
   | { type: 'subscription.cancel_scheduled'; subscription: Subscription }
+  | { type: 'subscription.pause_scheduled'; subscription: Subscription }
+  | { type: 'subscription.paused'; subscription: Subscription }
+  | { type: 'subscription.resumed'; subscription: Subscription }
   | {
       type: 'subscription.trial_will_end';
       subscription: Subscription;

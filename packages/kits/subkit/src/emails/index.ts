@@ -138,7 +138,7 @@ export type EmailNotifierOptions = Omit<RenderEmailOptions, 'locale'> & {
 /**
  * `onEvent` handler that emails the customer about their subscription:
  * activation (or trial start), trial ending, new invoice (invoice
- * collection), receipt, refund, failed payment, reminder, pause and end.
+ * collection), receipt, refund, failed payment, reminder, scheduled pause, lock and end.
  *
  * ```ts
  * createSubscriptions({ …, onEvent: createEmailNotifier({ productName, send, links }) })
@@ -221,6 +221,15 @@ function toEmail(
         planName: format.planName(event.subscription.planId),
         amount: format.amount(event.amount, event.subscription.currency),
         date: format.date(event.subscription.currentPeriodEnd),
+      };
+
+    case 'subscription.pause_scheduled':
+      return {
+        kind: 'subscriptionPaused',
+        planName: format.planName(event.subscription.planId),
+        date: format.date(
+          event.subscription.pauseAt ?? event.subscription.currentPeriodEnd,
+        ),
       };
 
     case 'subscription.canceled':

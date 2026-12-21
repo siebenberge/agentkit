@@ -40,6 +40,7 @@ export const it: Messages = {
       scheduled: 'Il cambio vale dal {{date}}.',
       canceled: 'Il tuo abbonamento è stato disdetto.',
       resumed: 'La disdetta è stata ritirata.',
+      unpaused: 'Il tuo abbonamento è di nuovo attivo.',
       invoiceCollection: 'D’ora in poi riceverai una fattura con QR-fattura.',
     },
     notConfigured: {
@@ -51,7 +52,7 @@ export const it: Messages = {
       pastDueTitle: 'Pagamento in sospeso',
       pastDueDescription:
         'L’ultimo pagamento non è andato a buon fine. Il tuo piano rimane attivo per ora – salda la fattura aperta o registra un nuovo metodo di pagamento.',
-      unpaidTitle: 'Il tuo abbonamento è sospeso',
+      unpaidTitle: 'Il tuo piano è bloccato',
       unpaidDescription:
         'Le funzioni del tuo piano sono bloccate finché la fattura aperta non è pagata. I tuoi dati restano conservati.',
       payWithCard: 'Paga con carta o TWINT',
@@ -64,6 +65,10 @@ export const it: Messages = {
       renewsOn: '{{amount}} {{interval}} – prossima fatturazione il {{date}}.',
       trialEndsOn: 'Prova fino al {{date}}, poi {{amount}} {{interval}}.',
       endsOn: 'Disdetto – il tuo piano resta attivo fino al {{date}}.',
+      paused: 'In pausa – riprendi l’abbonamento quando ti serve di nuovo.',
+      pausedUntil: 'In pausa fino al {{date}}, poi {{amount}} {{interval}}.',
+      pauseScheduled:
+        'In pausa dal {{date}} – fino ad allora il tuo piano resta attivo.',
       scheduledChange: 'Dal {{date}} passi a {{plan}} ({{interval}}).',
       discount: 'Codice promozionale «{{name}}»: {{discount}}, {{duration}}.',
     },
@@ -80,7 +85,8 @@ export const it: Messages = {
       active: 'Attivo',
       trialing: 'Prova',
       past_due: 'Pagamento in sospeso',
-      unpaid: 'Sospeso',
+      unpaid: 'Bloccato',
+      paused: 'In pausa',
       canceled: 'Terminato',
       incomplete: 'Incompleto',
       incomplete_expired: 'Scaduto',
@@ -89,6 +95,8 @@ export const it: Messages = {
     actions: {
       keepPlan: 'Annulla il cambio',
       resume: 'Ritira la disdetta',
+      unpause: 'Riprendi l’abbonamento',
+      keepRunning: 'Annulla la pausa',
       cancel: 'Disdici l’abbonamento',
       back: 'Indietro',
       close: 'Chiudi',
@@ -251,6 +259,13 @@ export const it: Messages = {
       body: 'Ti abbiamo rimborsato {{amount}} per il tuo abbonamento {{productName}}. A seconda del mezzo di pagamento ci vogliono alcuni giorni prima che l’importo venga accreditato.',
       cta: 'Vedi fattura',
       dateLabel: 'Rimborsato il',
+    },
+    subscriptionPaused: {
+      subject: 'Il tuo abbonamento {{productName}} verrà messo in pausa',
+      heading: 'Il tuo abbonamento verrà messo in pausa',
+      body: 'Il tuo abbonamento {{productName}} è in pausa dal {{date}}. Fino ad allora il tuo piano resta attivo e la pausa non costa nulla. Puoi riprendere l’abbonamento in qualsiasi momento.',
+      cta: 'Gestisci abbonamento',
+      dateLabel: 'In pausa dal',
     },
     paymentFailed: {
       subject: 'Pagamento per {{productName}} non riuscito',

@@ -43,6 +43,7 @@ period costs `unitAmount × quantity`. `subscribe()` refuses a second one
 | `active` | yes | yes | Paid and running |
 | `past_due` | yes | yes | A charge failed or an invoice is overdue – the plan stays unlocked (grace) |
 | `unpaid` | yes | no | Dunning is over – the plan is locked until the invoice is paid |
+| `paused` | yes | no | Paused by `pause()` – not billed, the plan is locked until it resumes |
 | `canceled` | no | no | Ended (`endedAt`) |
 
 Transitions:
@@ -66,7 +67,7 @@ Transitions:
 Both are exported from `@agentkit.ch/subkit`:
 
 ```ts
-LIVE_STATUSES;     // ['trialing', 'active', 'past_due', 'unpaid']
+LIVE_STATUSES;     // ['trialing', 'active', 'past_due', 'unpaid', 'paused']
 ENTITLED_STATUSES; // ['trialing', 'active', 'past_due']
 ```
 

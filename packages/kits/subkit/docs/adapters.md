@@ -41,7 +41,7 @@ Rows come back with `Date` objects for dates, `null` (not `undefined`) for
 empty fields, and `address` / `lines` / `discount` / `refunds` as plain objects and
 arrays. A subscription row stored without `discount` (before 0.3) is read
 as no discount, one without `trialReminderAt` (before 0.4) as not reminded,
-one without `quantity` (before 0.7) as one seat, an invoice without
+one without `quantity` (before 0.7) as one seat, one without `pauseAt` (before 0.8) as not paused, an invoice without
 `refundedTotal` / `refunds` (before 0.6) as not refunded.
 
 ### `Where` and operators
@@ -213,6 +213,7 @@ All ids are `text` (the engine's ids), dates `timestamptz`, amounts
 | `canceled_at`, `ended_at`, `locked_at` | timestamptz, null | Cancellation, end, dunning lock |
 | `scheduled_plan_id`, `scheduled_interval` | text, null | Change at the period end |
 | `scheduled_quantity` | integer, null | Fewer seats from the period end (0.7) |
+| `pause_at`, `paused_at`, `resumes_at` | timestamptz, null | Scheduled pause, start of the pause, resume date (0.8) |
 | `discount` | jsonb, null | `SubscriptionDiscount`: snapshot of the coupon, periods left (0.3) |
 | `created_at`, `updated_at` | timestamptz | `updated_at` is the compare-and-set version |
 
