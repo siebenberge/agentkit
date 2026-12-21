@@ -171,6 +171,12 @@ describe('parseCamt', () => {
     expect(() => parseCamt('just text')).toThrow('Not a camt document');
   });
 
+  it('keeps an invalid character reference instead of failing', () => {
+    const xml = `<Document><BkToCstmrDbtCdtNtfctn><Ntfctn><Ntry><Amt Ccy="CHF">1.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><AddtlNtryInf>Gr&#252;sse &#99999999;</AddtlNtryInf></Ntry></Ntfctn></BkToCstmrDbtCdtNtfctn></Document>`;
+
+    expect(parseCamt(xml)[0]?.message).toBe('Grüsse &#99999999;');
+  });
+
   it('parses amounts exactly', () => {
     expect(parseAmount('0.1')).toBe(10);
     expect(parseAmount('19.99')).toBe(1_999);

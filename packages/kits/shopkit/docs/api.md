@@ -111,7 +111,7 @@ By slug first, then by id.
 setStock(params: { variantId: string; stock: number }): Promise<Variant>
 ```
 
-Sets the counted number. Errors: `INVALID_INPUT`, `VARIANT_NOT_FOUND`,
+Sets the counted number (also of a variant without `trackStock`). Errors: `INVALID_INPUT`, `VARIANT_NOT_FOUND`,
 `BUSY`. Events: `stock.low`.
 
 ### adjustStock

@@ -75,7 +75,7 @@ type ChargeResult =
 | `succeeded` | Charged | Invoice paid |
 | `pending` | Accepted, result follows | Waits for the webhook; after 6 hours asks `getTransactionStatus` |
 | `failed` | Declined – the customer's problem | Counts a dunning attempt, emails the customer. `retryable: false` (token revoked, card expired) is informational: dunning follows its schedule either way |
-| `error` | The provider could not process it (outage, rate limit, credentials, network) | No attempt, no email, retried in an hour. `notCharged: true` when nothing can have been charged; informational |
+| `error` | The provider could not process it (outage, rate limit, credentials, network) | No attempt, no email. Retried in an hour with `notCharged: true` (nothing can have been charged), else after 6 hours so the webhook of a charge that went through settles the invoice first |
 
 A thrown error counts as `error`. In a plan change, `failed` and `error`
 abort the upgrade (`PAYMENT_FAILED` / `PROVIDER_UNAVAILABLE`).
