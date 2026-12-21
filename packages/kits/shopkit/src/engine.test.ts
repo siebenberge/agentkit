@@ -48,7 +48,7 @@ function fakeProvider() {
   const charges: ChargeTokenParams[] = [];
   const state: {
     failPage: boolean;
-    failRefund: boolean;
+    failRefund: boolean | 'unknown';
     charge: ChargeResult | 'throw';
     /** Runs while the charge request is out (concurrent changes). */
     duringCharge: (() => Promise<unknown>) | null;
@@ -96,7 +96,13 @@ function fakeProvider() {
     },
     getTransactionStatus: () => Promise.resolve(state.transactionStatus),
     refund(params) {
-      if (state.failRefund) return Promise.reject(new Error('refused'));
+      if (state.failRefund) {
+        return Promise.reject(
+          state.failRefund === 'unknown'
+            ? Object.assign(new Error('timeout'), { outcomeUnknown: true })
+            : new Error('refused'),
+        );
+      }
 
       refunds.push(params);
 
@@ -1133,6 +1139,38 @@ describe('fulfillment and refunds', () => {
       refundedTotal: 0,
       refunds: [],
     });
+  });
+
+  it('keeps the refund recorded when its outcome is unknown', async () => {
+    const { shop, products, variant, readyCart, payOnline, fake } =
+      await setup();
+    const cart = await readyCart([
+      { variantId: variant(products.shoe), quantity: 1 },
+    ]);
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'online',
+      urls,
+    });
+
+    await payOnline(order.id, order.amountDue);
+    fake.state.failRefund = 'unknown';
+
+    await expect(shop.refundOrder({ orderId: order.id })).rejects.toMatchObject(
+      { code: 'PROVIDER_UNAVAILABLE' },
+    );
+    expect(await shop.getOrder(order.id)).toMatchObject({
+      paymentStatus: 'refunded',
+      refundedTotal: order.amountDue,
+      refunds: [expect.objectContaining({ providerRefundId: null })],
+    });
+
+    // trying again cannot pay it back twice
+    fake.state.failRefund = false;
+    await expect(shop.refundOrder({ orderId: order.id })).rejects.toMatchObject(
+      { code: 'INVALID_STATE' },
+    );
+    expect(fake.refunds).toEqual([]);
   });
 
   it('takes the refund back when the provider refuses it with a ShopError', async () => {

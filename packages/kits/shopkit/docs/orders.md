@@ -244,7 +244,11 @@ Each refund is stored in `order.refunds` with `amount`, `toPayment`,
 `toGiftCards`, `fromIssuedGiftCards`, `method`, `providerRefundId`,
 `reason` and `createdAt`; `order.refunded` fires with it. If the provider
 refuses, the refund and its effects are taken back and `refundOrder` throws
-the provider's `ShopError`, or `PROVIDER_UNAVAILABLE`.
+the provider's `ShopError`, or `PROVIDER_UNAVAILABLE`. If the refund may
+have gone through (timeout, the provider's error says `outcomeUnknown`), it
+stays recorded without a `providerRefundId` and `refundOrder` throws
+`PROVIDER_UNAVAILABLE`: check in the provider's dashboard and pay it back
+by hand if it did not go through – never refund it again.
 
 With zahls.ch, orders paid online are refunded through its API
 (`method: 'provider'`); see [providers](providers.md#refunds-with-zahlsch).
