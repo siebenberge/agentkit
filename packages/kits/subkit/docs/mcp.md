@@ -7,16 +7,14 @@ Streamable HTTP, JSON responses only, no SDK.
 
 ```ts
 // app/api/billing-mcp/route.ts
-import { subscriptions } from '@/lib/billing';
-
 import { createSubscriptionsMcpHandler } from '@agentkit.ch/subkit/mcp';
+import { subscriptions } from '@/lib/billing';
 
 export const POST = createSubscriptionsMcpHandler({
   subscriptions,
   // staff only – the tools act on every customer
   authorize: (request) =>
-    request.headers.get('authorization') ===
-    `Bearer ${process.env.BILLING_MCP_TOKEN}`,
+    request.headers.get('authorization') === `Bearer ${process.env.BILLING_MCP_TOKEN}`,
 });
 ```
 
@@ -24,13 +22,13 @@ export const POST = createSubscriptionsMcpHandler({
 
 ### `createSubscriptionsMcpHandler(options)`
 
-| Option           | Type                                                | Default  | Description                                                            |
-| ---------------- | --------------------------------------------------- | -------- | ---------------------------------------------------------------------- |
-| `subscriptions`  | `Subscriptions`                                     | required | The engine                                                             |
-| `authorize`      | `(request) => boolean \| 'read-only' \| Promise<…>` | required | `true`: all tools, `'read-only'`: only the reading tools, `false`: 401 |
-| `allowedOrigins` | `string[]`                                          | none     | Browser origins allowed besides the endpoint's own                     |
-| `instructions`   | `string`                                            | none     | Extra guidance for the model, appended to the built-in instructions    |
-| `onError`        | `(error, request) => void`                          | none     | Unexpected errors (the model only sees `INTERNAL_ERROR`)               |
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `subscriptions` | `Subscriptions` | required | The engine |
+| `authorize` | `(request) => boolean \| 'read-only' \| Promise<…>` | required | `true`: all tools, `'read-only'`: only the reading tools, `false`: 401 |
+| `allowedOrigins` | `string[]` | none | Browser origins allowed besides the endpoint's own |
+| `instructions` | `string` | none | Extra guidance for the model, appended to the built-in instructions |
+| `onError` | `(error, request) => void` | none | Unexpected errors (the model only sees `INTERNAL_ERROR`) |
 
 Returns `(request: Request) => Promise<Response>`. Mount it as `POST`.
 
@@ -62,23 +60,23 @@ cancel immediately.'`.
 
 ### Tools overview
 
-| Tool                        | Input                                                          | Read only | Annotations             |
-| --------------------------- | -------------------------------------------------------------- | --------- | ----------------------- |
-| `list_plans`                | –                                                              | yes       |                         |
-| `find_customers`            | `email`                                                        | yes       |                         |
-| `get_billing`               | `externalId`                                                   | yes       |                         |
-| `get_invoice`               | `externalId`, `invoiceId`                                      | yes       |                         |
-| `change_plan`               | `externalId`, `planId`, `interval`                             | no        | destructive, open world |
-| `cancel_subscription`       | `externalId`, `immediately?`                                   | no        | destructive, idempotent |
-| `resume_subscription`       | `externalId`                                                   | no        | idempotent              |
-| `switch_to_invoice`         | `externalId`                                                   | no        | idempotent              |
-| `mark_invoice_paid`         | `invoiceId`, `transactionId?`                                  | no        | idempotent              |
-| `void_invoice`              | `invoiceId`                                                    | no        | destructive, idempotent |
-| `refund_invoice`            | `invoiceId`, `amount?`, `reason?`, `manual?`                   | no        | destructive             |
-| `list_coupons`              | –                                                              | yes       |                         |
-| `list_promotion_codes`      | `couponId?`, `email?`                                          | yes       |                         |
-| `create_promotion_code`     | `couponId`, `code?`, `email?`, `maxRedemptions?`, `expiresAt?` | no        |                         |
-| `deactivate_promotion_code` | `code`                                                         | no        | destructive, idempotent |
+| Tool | Input | Read only | Annotations |
+|---|---|---|---|
+| `list_plans` | – | yes | |
+| `find_customers` | `email` | yes | |
+| `get_billing` | `externalId` | yes | |
+| `get_invoice` | `externalId`, `invoiceId` | yes | |
+| `change_plan` | `externalId`, `planId`, `interval` | no | destructive, open world |
+| `cancel_subscription` | `externalId`, `immediately?` | no | destructive, idempotent |
+| `resume_subscription` | `externalId` | no | idempotent |
+| `switch_to_invoice` | `externalId` | no | idempotent |
+| `mark_invoice_paid` | `invoiceId`, `transactionId?` | no | idempotent |
+| `void_invoice` | `invoiceId` | no | destructive, idempotent |
+| `refund_invoice` | `invoiceId`, `amount?`, `reason?`, `manual?` | no | destructive |
+| `list_coupons` | – | yes | |
+| `list_promotion_codes` | `couponId?`, `email?` | yes | |
+| `create_promotion_code` | `couponId`, `code?`, `email?`, `maxRedemptions?`, `expiresAt?` | no | |
+| `deactivate_promotion_code` | `code` | no | destructive, idempotent |
 
 Text inputs are trimmed, 1–200 characters (`email` up to 320,
 `transactionId` up to 500, `code` up to 40); the input schemas set
@@ -187,10 +185,10 @@ error `INTERNAL_ERROR` (details go to `onError`, not to the model).
 
 ### Protocol versions
 
-| Version                                  | How it works                                                                                                                                                                        |
-| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `2026-07-28`                             | No `initialize`: version and client capabilities in every request's `_meta`, `server/discover`, the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers must match the body |
-| `2025-11-25`, `2025-06-18`, `2025-03-26` | `initialize` first; an unknown requested version is answered with `2025-11-25`                                                                                                      |
+| Version | How it works |
+|---|---|
+| `2026-07-28` | No `initialize`: version and client capabilities in every request's `_meta`, `server/discover`, the `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers must match the body |
+| `2025-11-25`, `2025-06-18`, `2025-03-26` | `initialize` first; an unknown requested version is answered with `2025-11-25` |
 
 Methods: `initialize` (legacy), `server/discover` (2026-07-28), `ping`,
 `tools/list`, `tools/call`. Notifications are accepted with 202. No
@@ -202,18 +200,18 @@ caller's access). The exported constants `MODERN_VERSIONS` and
 
 ### HTTP status codes
 
-| Status | When                                                                             |
-| ------ | -------------------------------------------------------------------------------- |
-| 200    | Result (legacy versions also answer protocol errors with 200)                    |
-| 202    | Notification                                                                     |
-| 400    | Invalid JSON, invalid request, header mismatch, unsupported version (2026-07-28) |
-| 401    | `authorize` returned `false`                                                     |
-| 403    | `Origin` header of another site not in `allowedOrigins`                          |
-| 404    | Unknown method (2026-07-28)                                                      |
-| 405    | Not `POST`                                                                       |
-| 413    | Body over 1 MB                                                                   |
-| 415    | `Content-Type` not `application/json`                                            |
-| 500    | `authorize` threw                                                                |
+| Status | When |
+|---|---|
+| 200 | Result (legacy versions also answer protocol errors with 200) |
+| 202 | Notification |
+| 400 | Invalid JSON, invalid request, header mismatch, unsupported version (2026-07-28) |
+| 401 | `authorize` returned `false` |
+| 403 | `Origin` header of another site not in `allowedOrigins` |
+| 404 | Unknown method (2026-07-28) |
+| 405 | Not `POST` |
+| 413 | Body over 1 MB |
+| 415 | `Content-Type` not `application/json` |
+| 500 | `authorize` threw |
 
 ## Connecting clients
 
@@ -256,8 +254,8 @@ The `/mcp` entry also exports the protocol layer: `createMcpHandler()`,
 `SubscriptionsMcpOptions`. Combine the billing tools with your own:
 
 ```ts
-import { isSubscriptionError } from '@agentkit.ch/subkit';
 import { createMcpHandler, subscriptionTools } from '@agentkit.ch/subkit/mcp';
+import { isSubscriptionError } from '@agentkit.ch/subkit';
 
 export const POST = createMcpHandler({
   name: 'acme-admin',

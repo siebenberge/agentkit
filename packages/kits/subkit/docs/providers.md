@@ -12,29 +12,22 @@ implement the interface.
 ```ts
 interface PaymentProvider {
   id: string;
-  createHostedPayment(
-    params: CreateHostedPaymentParams,
-  ): Promise<{ url: string; reference: string }>;
+  createHostedPayment(params: CreateHostedPaymentParams): Promise<{ url: string; reference: string }>;
   chargeToken(params: ChargeTokenParams): Promise<ChargeResult>;
-  getTransactionStatus?(
-    transactionId: string,
-  ): Promise<'succeeded' | 'pending' | 'failed'>;
+  getTransactionStatus?(transactionId: string): Promise<'succeeded' | 'pending' | 'failed'>;
   refund?(params: RefundParams): Promise<{ refundId: string }>;
-  parseWebhook(
-    request: Request,
-    context: WebhookContext,
-  ): Promise<ProviderEvent[]>;
+  parseWebhook(request: Request, context: WebhookContext): Promise<ProviderEvent[]>;
 }
 ```
 
-| Member                 | Called by                                                 | Must                                                                                                                                                               |
-| ---------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `id`                   | –                                                         | Stored on every payment method (`provider`)                                                                                                                        |
-| `createHostedPayment`  | `subscribe`, `updatePaymentMethod`, `payInvoice`          | Create a payment page; return its `url` and the provider's id of it (`reference`). Throw when that fails                                                           |
-| `chargeToken`          | `runDue`, `changePlan`                                    | Charge a saved token (merchant initiated); return a `ChargeResult`                                                                                                 |
-| `getTransactionStatus` | `runDue`                                                  | Optional. Final state of a `pending` charge                                                                                                                        |
-| `refund`               | `refundInvoice()` of an invoice paid through the provider | Optional. Pays (part of) a payment back: `RefundParams` – `transactionId`, `amount`, `currency`, `reason`; returns `{ refundId }`. Throw when the provider refuses |
-| `parseWebhook`         | `handleWebhook`                                           | Verify the request and return provider-neutral events                                                                                                              |
+| Member | Called by | Must |
+|---|---|---|
+| `id` | – | Stored on every payment method (`provider`) |
+| `createHostedPayment` | `subscribe`, `updatePaymentMethod`, `payInvoice` | Create a payment page; return its `url` and the provider's id of it (`reference`). Throw when that fails |
+| `chargeToken` | `runDue`, `changePlan` | Charge a saved token (merchant initiated); return a `ChargeResult` |
+| `getTransactionStatus` | `runDue` | Optional. Final state of a `pending` charge |
+| `refund` | `refundInvoice()` of an invoice paid through the provider | Optional. Pays (part of) a payment back: `RefundParams` – `transactionId`, `amount`, `currency`, `reason`; returns `{ refundId }`. Throw when the provider refuses |
+| `parseWebhook` | `handleWebhook` | Verify the request and return provider-neutral events |
 
 Amounts are integers in minor units (Rappen). `referenceId` identifies the
 engine's row and must come back unchanged in the events:
@@ -49,7 +42,7 @@ type CreateHostedPaymentParams = {
   referenceId: string;
   amount: number;
   currency: string;
-  purpose: string; // '<invoice number> – <first line>'
+  purpose: string;              // '<invoice number> – <first line>'
   customer: { email: string; name: string };
   successUrl: string;
   cancelUrl: string;
@@ -57,11 +50,11 @@ type CreateHostedPaymentParams = {
 };
 ```
 
-| `mode`            | What the page does                                                                                | Events the provider reports                                  |
-| ----------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| `charge_and_save` | Charge `amount` now and tokenize the payment method (first invoice, outstanding invoice)          | `payment_method.saved` and `payment.succeeded`, in any order |
-| `save`            | Only tokenize (trial, card update); `amount` is the verification amount if the provider needs one | `payment_method.saved`                                       |
-| `charge`          | One-off payment, no token (online payment of an invoice)                                          | `payment.succeeded`                                          |
+| `mode` | What the page does | Events the provider reports |
+|---|---|---|
+| `charge_and_save` | Charge `amount` now and tokenize the payment method (first invoice, outstanding invoice) | `payment_method.saved` and `payment.succeeded`, in any order |
+| `save` | Only tokenize (trial, card update); `amount` is the verification amount if the provider needs one | `payment_method.saved` |
+| `charge` | One-off payment, no token (online payment of an invoice) | `payment.succeeded` |
 
 A payment declined on the page is reported as `payment.failed`.
 
@@ -69,11 +62,7 @@ A payment declined on the page is reported as `payment.failed`.
 
 ```ts
 type ChargeTokenParams = {
-  token: string;
-  amount: number;
-  currency: string;
-  referenceId: string;
-  purpose: string;
+  token: string; amount: number; currency: string; referenceId: string; purpose: string;
 };
 
 type ChargeResult =
@@ -83,12 +72,12 @@ type ChargeResult =
   | { status: 'error'; error: string; notCharged?: boolean };
 ```
 
-| Status      | Meaning                                                                      | What the engine does                                                                                                                                      |
-| ----------- | ---------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `succeeded` | Charged                                                                      | Invoice paid                                                                                                                                              |
-| `pending`   | Accepted, result follows                                                     | Waits for the webhook; after 6 hours asks `getTransactionStatus`                                                                                          |
-| `failed`    | Declined – the customer's problem                                            | Counts a dunning attempt, emails the customer. `retryable: false` (token revoked, card expired) is informational: dunning follows its schedule either way |
-| `error`     | The provider could not process it (outage, rate limit, credentials, network) | No attempt, no email, retried in an hour. `notCharged: true` when nothing can have been charged; informational                                            |
+| Status | Meaning | What the engine does |
+|---|---|---|
+| `succeeded` | Charged | Invoice paid |
+| `pending` | Accepted, result follows | Waits for the webhook; after 6 hours asks `getTransactionStatus` |
+| `failed` | Declined – the customer's problem | Counts a dunning attempt, emails the customer. `retryable: false` (token revoked, card expired) is informational: dunning follows its schedule either way |
+| `error` | The provider could not process it (outage, rate limit, credentials, network) | No attempt, no email, retried in an hour. `notCharged: true` when nothing can have been charged; informational |
 
 A thrown error counts as `error`. In a plan change, `failed` and `error`
 abort the upgrade (`PAYMENT_FAILED` / `PROVIDER_UNAVAILABLE`).
@@ -103,33 +92,13 @@ hours until then. A provider that can return `pending` should implement
 
 ```ts
 type ProviderEvent =
-  | {
-      type: 'payment_method.saved';
-      referenceId: string;
-      token: string;
-      details: {
-        brand: string | null;
-        last4: string | null;
-        expiry: string | null;
-      };
-    }
-  | {
-      type: 'payment.succeeded';
-      referenceId: string;
-      transactionId: string;
-      amount: number;
-      currency: string;
-    }
-  | {
-      type: 'payment.failed';
-      referenceId: string;
-      transactionId: string;
-      error: string;
-    };
+  | { type: 'payment_method.saved'; referenceId: string; token: string;
+      details: { brand: string | null; last4: string | null; expiry: string | null } }
+  | { type: 'payment.succeeded'; referenceId: string; transactionId: string;
+      amount: number; currency: string }
+  | { type: 'payment.failed'; referenceId: string; transactionId: string; error: string };
 
-type WebhookContext = {
-  isKnownReference: (referenceId: string) => Promise<boolean>;
-};
+type WebhookContext = { isKnownReference: (referenceId: string) => Promise<boolean> };
 ```
 
 Rules:
@@ -160,20 +129,20 @@ pending charge of the invoice.
 import { zahlsProvider } from '@agentkit.ch/subkit/zahls';
 
 const provider = zahlsProvider({
-  instance: 'acme', // acme.zahls.ch
+  instance: 'acme',                  // acme.zahls.ch
   apiKey: process.env.ZAHLS_API_KEY!,
   language: 'de',
 });
 ```
 
-| Option           | Type           | Default                     | Description                                                           |
-| ---------------- | -------------- | --------------------------- | --------------------------------------------------------------------- |
-| `instance`       | `string`       | required                    | zahls.ch instance name (the subdomain)                                |
-| `apiKey`         | `string`       | required                    | API key of the instance, sent as `X-API-KEY`                          |
-| `paymentMethods` | `string[]`     | all of the instance         | Payment methods on the hosted page (zahls `pm` ids, e.g. `['twint']`) |
-| `language`       | `string`       | zahls default               | Language of the hosted page: `de`, `en`, `fr`, `it`                   |
-| `baseUrl`        | `string`       | `https://api.zahls.ch/v1.0` | API base URL                                                          |
-| `fetch`          | `typeof fetch` | global `fetch`              | Custom fetch (tests, proxies)                                         |
+| Option | Type | Default | Description |
+|---|---|---|---|
+| `instance` | `string` | required | zahls.ch instance name (the subdomain) |
+| `apiKey` | `string` | required | API key of the instance, sent as `X-API-KEY` |
+| `paymentMethods` | `string[]` | all of the instance | Payment methods on the hosted page (zahls `pm` ids, e.g. `['twint']`) |
+| `language` | `string` | zahls default | Language of the hosted page: `de`, `en`, `fr`, `it` |
+| `baseUrl` | `string` | `https://api.zahls.ch/v1.0` | API base URL |
+| `fetch` | `typeof fetch` | global `fetch` | Custom fetch (tests, proxies) |
 
 ### What it does
 
@@ -225,37 +194,27 @@ so zahls.ch delivers again. Limit it with the handler's `rateLimit`.
 Implement the four methods and keep the rules above. A sketch:
 
 ```ts
-import { type PaymentProvider, SubscriptionError } from '@agentkit.ch/subkit';
+import { SubscriptionError, type PaymentProvider } from '@agentkit.ch/subkit';
 
 export function myProvider(options: { apiKey: string }): PaymentProvider {
   return {
     id: 'my-psp',
     async createHostedPayment(params) {
       const session = await psp.createSession({
-        amount: params.amount, // Rappen
+        amount: params.amount,                 // Rappen
         currency: params.currency,
-        reference: params.referenceId, // must come back in the webhook
+        reference: params.referenceId,         // must come back in the webhook
         saveCard: params.mode !== 'charge',
         captureNow: params.mode !== 'save',
-        returnUrls: {
-          success: params.successUrl,
-          cancel: params.cancelUrl,
-          failed: params.failedUrl,
-        },
+        returnUrls: { success: params.successUrl, cancel: params.cancelUrl, failed: params.failedUrl },
       });
       return { url: session.url, reference: session.id };
     },
     async chargeToken(params) {
       try {
-        const charge = await psp.charge(
-          params.token,
-          params.amount,
-          params.referenceId,
-        );
-        if (charge.state === 'paid')
-          return { status: 'succeeded', transactionId: charge.id };
-        if (charge.state === 'declined')
-          return { status: 'failed', error: charge.reason, retryable: true };
+        const charge = await psp.charge(params.token, params.amount, params.referenceId);
+        if (charge.state === 'paid') return { status: 'succeeded', transactionId: charge.id };
+        if (charge.state === 'declined') return { status: 'failed', error: charge.reason, retryable: true };
         return { status: 'pending', transactionId: charge.id };
       } catch (error) {
         return { status: 'error', error: String(error) };
@@ -263,11 +222,7 @@ export function myProvider(options: { apiKey: string }): PaymentProvider {
     },
     async getTransactionStatus(id) {
       const charge = await psp.getCharge(id); // throws while unreachable → postponed
-      return charge.state === 'paid'
-        ? 'succeeded'
-        : charge.state === 'declined'
-          ? 'failed'
-          : 'pending';
+      return charge.state === 'paid' ? 'succeeded' : charge.state === 'declined' ? 'failed' : 'pending';
     },
     async parseWebhook(request, context) {
       const body = await request.text();

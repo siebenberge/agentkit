@@ -62,12 +62,7 @@ await subscriptions.upsertCustomer({
   externalId: 'team_42',
   email: 'buchhaltung@acme.ch',
   name: 'Acme GmbH',
-  address: {
-    line1: 'Bahnhofstrasse 1',
-    postalCode: '8001',
-    city: 'Zürich',
-    country: 'CH',
-  },
+  address: { line1: 'Bahnhofstrasse 1', postalCode: '8001', city: 'Zürich', country: 'CH' },
 });
 ```
 
@@ -203,17 +198,17 @@ checkout then only saves the payment method (`save` mode). A code is
 redeemed when the subscription goes live: at once by invoice, when the
 checkout is paid by card ([concepts](concepts.md#coupons)).
 
-| Error                           | When                                                                                    |
-| ------------------------------- | --------------------------------------------------------------------------------------- |
-| `CUSTOMER_NOT_FOUND`            | No `upsertCustomer` for `externalId`                                                    |
-| `PLAN_NOT_FOUND`                | Unknown `planId`                                                                        |
-| `PLAN_NOT_PURCHASABLE`          | No price for `interval`, or the plan is `hidden`                                        |
-| `SUBSCRIPTION_EXISTS`           | A live subscription exists – use `changePlan`                                           |
-| `OVERDUE_INVOICE`               | An invoice of the customer is overdue or written off                                    |
-| `PROMOTION_CODE_INVALID`        | Unknown or deactivated code, or one bound to another email                              |
-| `PROMOTION_CODE_EXPIRED`        | The code's `expiresAt` passed or it reached `maxRedemptions`                            |
+| Error | When |
+|---|---|
+| `CUSTOMER_NOT_FOUND` | No `upsertCustomer` for `externalId` |
+| `PLAN_NOT_FOUND` | Unknown `planId` |
+| `PLAN_NOT_PURCHASABLE` | No price for `interval`, or the plan is `hidden` |
+| `SUBSCRIPTION_EXISTS` | A live subscription exists – use `changePlan` |
+| `OVERDUE_INVOICE` | An invoice of the customer is overdue or written off |
+| `PROMOTION_CODE_INVALID` | Unknown or deactivated code, or one bound to another email |
+| `PROMOTION_CODE_EXPIRED` | The code's `expiresAt` passed or it reached `maxRedemptions` |
 | `PROMOTION_CODE_NOT_APPLICABLE` | The coupon is not for this plan, interval or currency, or only for a first subscription |
-| `COUPON_NOT_FOUND`              | Unknown `couponId`                                                                      |
+| `COUPON_NOT_FOUND` | Unknown `couponId` |
 
 An error of the provider while creating the payment page is thrown as is
 (the new subscription is expired).
@@ -242,15 +237,15 @@ year → month switches are scheduled for the period end; the current plan
 withdraws a scheduled change or cancellation. Rules:
 [concepts – plan changes](concepts.md#plan-changes-and-proration).
 
-| Error                                    | When                                                                            |
-| ---------------------------------------- | ------------------------------------------------------------------------------- |
-| `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`  | No customer / no live subscription                                              |
-| `PLAN_NOT_FOUND`, `PLAN_NOT_PURCHASABLE` | Target plan unknown, without that price, or hidden                              |
-| `INVALID_STATE`                          | `past_due` or `unpaid`                                                          |
-| `BUSY`                                   | Changed concurrently, an upgrade charge is still running, or the renewal is due |
-| `PAYMENT_METHOD_REQUIRED`                | Card upgrade without an active payment method                                   |
-| `PAYMENT_FAILED`                         | The upgrade charge was declined (old plan kept)                                 |
-| `PROVIDER_UNAVAILABLE`                   | The provider could not process the charge (old plan kept)                       |
+| Error | When |
+|---|---|
+| `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION` | No customer / no live subscription |
+| `PLAN_NOT_FOUND`, `PLAN_NOT_PURCHASABLE` | Target plan unknown, without that price, or hidden |
+| `INVALID_STATE` | `past_due` or `unpaid` |
+| `BUSY` | Changed concurrently, an upgrade charge is still running, or the renewal is due |
+| `PAYMENT_METHOD_REQUIRED` | Card upgrade without an active payment method |
+| `PAYMENT_FAILED` | The upgrade charge was declined (old plan kept) |
+| `PROVIDER_UNAVAILABLE` | The provider could not process the charge (old plan kept) |
 
 Events: `subscription.updated` (not for `unchanged`), plus
 `invoice.created` for an invoiced upgrade or `invoice.paid` for a charged
@@ -338,11 +333,11 @@ const { code } = await subscriptions.createPromotionCode({
 });
 ```
 
-| Error                    | When                                  |
-| ------------------------ | ------------------------------------- |
-| `COUPON_NOT_FOUND`       | Unknown `couponId`                    |
+| Error | When |
+|---|---|
+| `COUPON_NOT_FOUND` | Unknown `couponId` |
 | `PROMOTION_CODE_INVALID` | `code` does not have the allowed form |
-| `PROMOTION_CODE_EXISTS`  | A code with this text exists          |
+| `PROMOTION_CODE_EXISTS` | A code with this text exists |
 
 A plain `Error` for a `maxRedemptions` that is not a positive integer.
 
@@ -425,12 +420,12 @@ A one-off online payment link for an `open` or `uncollectible` invoice
 (nothing is tokenized). The link is stored on the invoice
 (`paymentUrl`) and returned again on the next call.
 
-| Error                | When                                                                         |
-| -------------------- | ---------------------------------------------------------------------------- |
-| `CUSTOMER_NOT_FOUND` | Unknown customer                                                             |
-| `INVOICE_NOT_FOUND`  | Not this customer's, or not open / written off                               |
-| `INVALID_STATE`      | First invoice of an unfinished card checkout – complete the checkout instead |
-| `BUSY`               | A charge of the saved payment method is still being processed                |
+| Error | When |
+|---|---|
+| `CUSTOMER_NOT_FOUND` | Unknown customer |
+| `INVOICE_NOT_FOUND` | Not this customer's, or not open / written off |
+| `INVALID_STATE` | First invoice of an unfinished card checkout – complete the checkout instead |
+| `BUSY` | A charge of the saved payment method is still being processed |
 
 Events follow with the webhook: `invoice.paid`.
 
@@ -531,12 +526,12 @@ const result = await subscriptions.reconcileBankPayments({
 });
 ```
 
-| Result        | Entries                            | Meaning                                                                                            |
-| ------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `paid`        | `{ payment, invoice, overpaidBy }` | Marked paid now; `overpaidBy` > 0 → refund or credit it                                            |
-| `alreadyPaid` | `{ payment, invoice }`             | The invoice was paid before (paid twice, or the file imported again)                               |
-| `underpaid`   | `{ payment, invoice, missing }`    | Less than the total – not marked paid, book it by hand                                             |
-| `unmatched`   | `{ payment, reason }`              | `no_reference`, `unknown_reference`, `currency` (other currency than the invoice) or `not_payable` |
+| Result | Entries | Meaning |
+|---|---|---|
+| `paid` | `{ payment, invoice, overpaidBy }` | Marked paid now; `overpaidBy` > 0 → refund or credit it |
+| `alreadyPaid` | `{ payment, invoice }` | The invoice was paid before (paid twice, or the file imported again) |
+| `underpaid` | `{ payment, invoice, missing }` | Less than the total – not marked paid, book it by hand |
+| `unmatched` | `{ payment, reason }` | `no_reference`, `unknown_reference`, `currency` (other currency than the invoice) or `not_payable` |
 
 Importing the same file again changes nothing. It looks at up to 10 000
 open invoices and the 1 000 most recently paid ones. Events: those of
@@ -560,12 +555,12 @@ type RateLimitDecision = { allowed: boolean; retryAfterSeconds?: number };
 Verifies the provider's webhook (`provider.parseWebhook`) and applies its
 events. Never throws:
 
-| Status | Body                                          | When                                                  |
-| ------ | --------------------------------------------- | ----------------------------------------------------- |
-| 200    | `{ "received": true, "events": 2 }`           | Processed, or nothing relevant                        |
-| 400    | `{ "error": "WEBHOOK_INVALID" }`              | Forged, or the paid amount does not match the invoice |
-| 429    | `{ "error": "RATE_LIMITED" }` + `Retry-After` | `beforeVerify` refused                                |
-| 500    | `{ "error": "Webhook processing failed" }`    | Anything else – the provider retries                  |
+| Status | Body | When |
+|---|---|---|
+| 200 | `{ "received": true, "events": 2 }` | Processed, or nothing relevant |
+| 400 | `{ "error": "WEBHOOK_INVALID" }` | Forged, or the paid amount does not match the invoice |
+| 429 | `{ "error": "RATE_LIMITED" }` + `Retry-After` | `beforeVerify` refused |
+| 500 | `{ "error": "Webhook processing failed" }` | Anything else – the provider retries |
 
 `beforeVerify` runs for a known checkout / invoice before the provider
 verifies it with an API call – a rate limit per reference. The HTTP handler
@@ -616,9 +611,7 @@ batch. What it does step by step: [concepts – runDue](concepts.md#rundue).
 ```ts
 // app/api/cron/billing/route.ts
 export async function GET(request: Request) {
-  if (
-    request.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`
-  ) {
+  if (request.headers.get('authorization') !== `Bearer ${process.env.CRON_SECRET}`) {
     return new Response(null, { status: 401 });
   }
   return Response.json(await subscriptions.runDue());
@@ -684,28 +677,28 @@ ERRORS_URL                            // 'https://agentkit.ch/errors'
 
 The message does not contain the link, so you can show it to customers.
 
-| Code                                                                                               | Thrown by                                                                             |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| [`CUSTOMER_NOT_FOUND`](https://agentkit.ch/errors#subkit-CUSTOMER_NOT_FOUND)                       | Methods that need a customer row                                                      |
-| [`PLAN_NOT_FOUND`](https://agentkit.ch/errors#subkit-PLAN_NOT_FOUND)                               | `subscribe`, `changePlan`                                                             |
-| [`PLAN_NOT_PURCHASABLE`](https://agentkit.ch/errors#subkit-PLAN_NOT_PURCHASABLE)                   | `subscribe`, `changePlan`                                                             |
-| [`SUBSCRIPTION_EXISTS`](https://agentkit.ch/errors#subkit-SUBSCRIPTION_EXISTS)                     | `subscribe`                                                                           |
-| [`NO_SUBSCRIPTION`](https://agentkit.ch/errors#subkit-NO_SUBSCRIPTION)                             | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `updatePaymentMethod`            |
-| [`INVALID_STATE`](https://agentkit.ch/errors#subkit-INVALID_STATE)                                 | `changePlan`, `payInvoice`, `markInvoicePaid`, `refundInvoice`                        |
-| [`PAYMENT_METHOD_REQUIRED`](https://agentkit.ch/errors#subkit-PAYMENT_METHOD_REQUIRED)             | `changePlan`                                                                          |
-| [`PAYMENT_FAILED`](https://agentkit.ch/errors#subkit-PAYMENT_FAILED)                               | `changePlan`                                                                          |
-| [`PROVIDER_UNAVAILABLE`](https://agentkit.ch/errors#subkit-PROVIDER_UNAVAILABLE)                   | `changePlan`, `refundInvoice`                                                         |
-| [`BUSY`](https://agentkit.ch/errors#subkit-BUSY)                                                   | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `payInvoice`, `refundInvoice`    |
-| [`INVOICE_NOT_FOUND`](https://agentkit.ch/errors#subkit-INVOICE_NOT_FOUND)                         | `payInvoice`, `markInvoicePaid`, `refundInvoice`                                      |
-| [`REFUND_TOO_HIGH`](https://agentkit.ch/errors#subkit-REFUND_TOO_HIGH)                             | `refundInvoice`                                                                       |
-| [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE)                             | `subscribe`                                                                           |
-| [`WEBHOOK_INVALID`](https://agentkit.ch/errors#subkit-WEBHOOK_INVALID)                             | `applyProviderEvent`, providers' `parseWebhook`                                       |
-| [`RATE_LIMITED`](https://agentkit.ch/errors#subkit-RATE_LIMITED)                                   | Webhook verification refused by `beforeVerify`                                        |
-| [`COUPON_NOT_FOUND`](https://agentkit.ch/errors#subkit-COUPON_NOT_FOUND)                           | `subscribe`, `createPromotionCode`                                                    |
-| [`PROMOTION_CODE_INVALID`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_INVALID)               | `subscribe`, `previewPromotionCode`, `createPromotionCode`, `deactivatePromotionCode` |
-| [`PROMOTION_CODE_EXPIRED`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_EXPIRED)               | `subscribe`, `previewPromotionCode`                                                   |
-| [`PROMOTION_CODE_NOT_APPLICABLE`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_NOT_APPLICABLE) | `subscribe`, `previewPromotionCode`                                                   |
-| [`PROMOTION_CODE_EXISTS`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_EXISTS)                 | `createPromotionCode`                                                                 |
+| Code | Thrown by |
+|---|---|
+| [`CUSTOMER_NOT_FOUND`](https://agentkit.ch/errors#subkit-CUSTOMER_NOT_FOUND) | Methods that need a customer row |
+| [`PLAN_NOT_FOUND`](https://agentkit.ch/errors#subkit-PLAN_NOT_FOUND) | `subscribe`, `changePlan` |
+| [`PLAN_NOT_PURCHASABLE`](https://agentkit.ch/errors#subkit-PLAN_NOT_PURCHASABLE) | `subscribe`, `changePlan` |
+| [`SUBSCRIPTION_EXISTS`](https://agentkit.ch/errors#subkit-SUBSCRIPTION_EXISTS) | `subscribe` |
+| [`NO_SUBSCRIPTION`](https://agentkit.ch/errors#subkit-NO_SUBSCRIPTION) | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `updatePaymentMethod` |
+| [`INVALID_STATE`](https://agentkit.ch/errors#subkit-INVALID_STATE) | `changePlan`, `payInvoice`, `markInvoicePaid`, `refundInvoice` |
+| [`PAYMENT_METHOD_REQUIRED`](https://agentkit.ch/errors#subkit-PAYMENT_METHOD_REQUIRED) | `changePlan` |
+| [`PAYMENT_FAILED`](https://agentkit.ch/errors#subkit-PAYMENT_FAILED) | `changePlan` |
+| [`PROVIDER_UNAVAILABLE`](https://agentkit.ch/errors#subkit-PROVIDER_UNAVAILABLE) | `changePlan`, `refundInvoice` |
+| [`BUSY`](https://agentkit.ch/errors#subkit-BUSY) | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `payInvoice`, `refundInvoice` |
+| [`INVOICE_NOT_FOUND`](https://agentkit.ch/errors#subkit-INVOICE_NOT_FOUND) | `payInvoice`, `markInvoicePaid`, `refundInvoice` |
+| [`REFUND_TOO_HIGH`](https://agentkit.ch/errors#subkit-REFUND_TOO_HIGH) | `refundInvoice` |
+| [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe` |
+| [`WEBHOOK_INVALID`](https://agentkit.ch/errors#subkit-WEBHOOK_INVALID) | `applyProviderEvent`, providers' `parseWebhook` |
+| [`RATE_LIMITED`](https://agentkit.ch/errors#subkit-RATE_LIMITED) | Webhook verification refused by `beforeVerify` |
+| [`COUPON_NOT_FOUND`](https://agentkit.ch/errors#subkit-COUPON_NOT_FOUND) | `subscribe`, `createPromotionCode` |
+| [`PROMOTION_CODE_INVALID`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_INVALID) | `subscribe`, `previewPromotionCode`, `createPromotionCode`, `deactivatePromotionCode` |
+| [`PROMOTION_CODE_EXPIRED`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_EXPIRED) | `subscribe`, `previewPromotionCode` |
+| [`PROMOTION_CODE_NOT_APPLICABLE`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_NOT_APPLICABLE) | `subscribe`, `previewPromotionCode` |
+| [`PROMOTION_CODE_EXISTS`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_EXISTS) | `createPromotionCode` |
 
 The HTTP handler adds its own codes ([http](http.md#errors)).
 
@@ -729,12 +722,12 @@ provider contract (`PaymentProvider`, `CreateHostedPaymentParams`,
 
 ### Entry points
 
-| Import                                                                       | Reference                                 |
-| ---------------------------------------------------------------------------- | ----------------------------------------- |
-| `@agentkit.ch/subkit`                                                        | This page                                 |
-| `@agentkit.ch/subkit/drizzle`, `/drizzle/schema`, `/memory`                  | [adapters](adapters.md)                   |
-| `@agentkit.ch/subkit/zahls`                                                  | [providers](providers.md)                 |
-| `@agentkit.ch/subkit/http`                                                   | [http](http.md)                           |
-| `@agentkit.ch/subkit/react`, `/react/styles.css`                             | [react](react.md)                         |
-| `@agentkit.ch/subkit/mcp`                                                    | [mcp](mcp.md)                             |
+| Import | Reference |
+|---|---|
+| `@agentkit.ch/subkit` | This page |
+| `@agentkit.ch/subkit/drizzle`, `/drizzle/schema`, `/memory` | [adapters](adapters.md) |
+| `@agentkit.ch/subkit/zahls` | [providers](providers.md) |
+| `@agentkit.ch/subkit/http` | [http](http.md) |
+| `@agentkit.ch/subkit/react`, `/react/styles.css` | [react](react.md) |
+| `@agentkit.ch/subkit/mcp` | [mcp](mcp.md) |
 | `@agentkit.ch/subkit/emails`, `/invoice`, `/swiss-qr-bill`, `/camt`, `/i18n` | [emails and invoices](emails-invoices.md) |
