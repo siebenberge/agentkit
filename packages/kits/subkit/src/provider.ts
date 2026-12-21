@@ -121,6 +121,9 @@ export interface PaymentProvider {
   /**
    * Pays (part of) a payment back. Returns the provider's id of the refund.
    * Throw when the provider refuses or cannot be reached.
+   * Set `outcomeUnknown: true` on the thrown error when the refund may
+   * have gone through anyway (timeout, 5xx): the refund then stays on
+   * record instead of being taken back, so a retry cannot pay twice.
    */
   refund?(params: RefundParams): Promise<{ refundId: string }>;
 

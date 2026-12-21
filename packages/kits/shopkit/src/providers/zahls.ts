@@ -287,15 +287,35 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
     async refund(params) {
       // zahls (Payrexx) refunds in the currency of the transaction; a
       // missing amount would refund all of it, so it is always sent
-      const { ok, response, data } = await call<{ id?: number | string }>(
-        'POST',
-        `/Transaction/${encodeURIComponent(params.transactionId)}/refund/`,
-        { amount: params.amount },
-      );
+      let result: Awaited<ReturnType<typeof call<{ id?: number | string }>>>;
+
+      try {
+        result = await call<{ id?: number | string }>(
+          'POST',
+          `/Transaction/${encodeURIComponent(params.transactionId)}/refund/`,
+          { amount: params.amount },
+        );
+      } catch (error) {
+        // a timeout or a dropped connection after sending: zahls may have
+        // paid it back
+        throw Object.assign(
+          new Error(
+            `zahls: refund of transaction ${params.transactionId} failed`,
+            { cause: error },
+          ),
+          { outcomeUnknown: !neverSent(error) },
+        );
+      }
+
+      const { ok, response, data } = result;
 
       if (!ok) {
-        throw new Error(
-          `zahls: refund of transaction ${params.transactionId} failed (HTTP ${response.status}${data.message ? `, ${data.message}` : ''})`,
+        throw Object.assign(
+          new Error(
+            `zahls: refund of transaction ${params.transactionId} failed (HTTP ${response.status}${data.message ? `, ${data.message}` : ''})`,
+          ),
+          // an answer of 4xx is a refusal; 5xx may come after the refund
+          { outcomeUnknown: response.status >= 500 },
         );
       }
 
