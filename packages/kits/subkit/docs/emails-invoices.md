@@ -132,7 +132,8 @@ const html = renderInvoiceHtml({
 | `paymentSlip` | `PaymentSlip \| null` | none | Payment part for open invoices |
 | `accentColor` | `string` | `#111827` | Title color |
 
-The page shows the lines, net total, VAT with its rate and the total,
+The page shows the lines, net total, VAT with its rate (one line per rate
+when the invoice has several), a 5-Rappen rounding line and the total,
 service period, due date (open) or paid date, and a status badge. Refunds
 (`refundInvoice()`) follow the total, each with its date, then the total
 after refunds; the badge says refunded or partially refunded. The

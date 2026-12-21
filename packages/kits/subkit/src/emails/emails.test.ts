@@ -44,6 +44,8 @@ const invoice: Invoice = {
   lastError: null,
   paymentUrl: null,
   providerTransactionId: null,
+  taxes: null,
+  rounding: 0,
   refundedTotal: 0,
   refunds: [],
   createdAt: new Date('2026-01-01'),
@@ -226,6 +228,29 @@ describe('emails', () => {
     expect(html).toContain('Teilweise zurückerstattet');
     expect(html).toContain('Zurückerstattet am 03.02.2026');
     expect(html).toContain('Total nach Rückerstattung');
+  });
+
+  it('shows the VAT per rate and the rounding on the invoice', () => {
+    const html = renderInvoiceHtml({
+      invoice: {
+        ...invoice,
+        subtotal: 2873,
+        tax: 126,
+        total: 3000,
+        rounding: 1,
+        taxes: [
+          { rateBps: 810, net: 925, tax: 75 },
+          { rateBps: 260, net: 1948, tax: 51 },
+        ],
+      },
+      customer,
+      seller: { name: 'Membear GmbH' },
+      locale: 'de',
+    });
+
+    expect(html).toContain('MWST 8.1 % auf CHF');
+    expect(html).toContain('MWST 2.6 % auf CHF');
+    expect(html).toContain('Rundung');
   });
 
   it('announces the trial and reminds before it ends', async () => {

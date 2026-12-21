@@ -276,7 +276,8 @@ free invoice is voided like any first invoice.
 ### Invoice fields
 
 Every invoice belongs to a customer and usually to a subscription. Amounts
-are in minor units: `subtotal` (net), `tax`, `total`, `taxRateBps`, and
+are in minor units: `subtotal` (net), `tax`, `total`, `taxRateBps`, `taxes`
+(VAT per rate), `rounding` (5 Rappen), and
 `lines` (`description`, `amount`, `planId`, `interval`, `periodStart`,
 `periodEnd` – credit lines are negative; usage lines also `usage`,
 `quantity`, `unitAmount`; a period line of several seats `quantity` and
@@ -413,8 +414,14 @@ payments – is an integer in the currency's minor unit: `1900` = CHF 19.00.
 
 ### VAT
 
-`computeTotals(lineSum, tax?)` turns the sum of the invoice lines into the
-totals. One rate per invoice, rounded to the Rappen with `Math.round`.
+`computeTotals(lineSum, tax?)` turns the sum of lines at one rate into the
+totals, rounded to the Rappen with `Math.round`. Invoices use
+`computeInvoiceTotals(lines, currency, tax?)`: the lines are grouped by
+their rate (`line.taxRateBps`, else the plan's `taxRateBps`, else
+`tax.rateBps`), each group gets `computeTotals`, and the sums make the
+invoice (`taxes` lists each rate). With `tax.roundToFiveRappen` a CHF total
+is then rounded to 5 Rappen (`roundToFive`) and the difference stored in
+`rounding`.
 
 ```ts
 import { computeTotals } from '@agentkit.ch/subkit';

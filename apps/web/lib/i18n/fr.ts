@@ -123,7 +123,7 @@ export const fr: Dict = {
       },
       {
         title: 'La TVA, correctement',
-        text: 'Prix TVA incluse ou hors TVA, ligne TVA et numéro IDE sur chaque facture, des centimes entiers plutôt que des nombres à virgule flottante. Dans shopkit avec des taux par ligne (8,1 / 2,6 / 3,8 %) et un arrondi à 5 centimes optionnel ; dans subkit prochainement.',
+        text: 'Prix TVA incluse ou hors TVA, ligne TVA et numéro IDE sur chaque facture, des centimes entiers plutôt que des nombres à virgule flottante. Des taux par ligne (8,1 / 2,6 / 3,8 %) – par produit dans shopkit, par formule dans subkit – et un arrondi à 5 centimes optionnel.',
         status: 'live',
       },
       {

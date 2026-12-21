@@ -3582,3 +3582,104 @@ describe('pausing', () => {
     );
   });
 });
+
+describe('VAT rates and rounding', () => {
+  const ratedPlans: Plan[] = [
+    ...plans,
+    {
+      id: 'epaper',
+      name: 'E-Paper',
+      features: [],
+      limits: {},
+      taxRateBps: 260,
+      prices: { month: { amount: 1999, currency: 'CHF' } },
+    },
+  ];
+
+  async function invoiceFor(ctx: ReturnType<typeof setup>, planId: string) {
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId,
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+
+    if (result.type !== 'subscribed') throw new Error('expected subscribed');
+
+    return result.invoice!;
+  }
+
+  it('invoices a plan at its own rate', async () => {
+    const ctx = setup({ plans: ratedPlans });
+    const invoice = await invoiceFor(ctx, 'epaper');
+
+    // 19.99 incl. 2.6 %: 0.51 VAT
+    expect(invoice).toMatchObject({
+      total: 1999,
+      tax: 51,
+      subtotal: 1948,
+      taxRateBps: 260,
+      taxes: [{ rateBps: 260, net: 1948, tax: 51 }],
+      rounding: 0,
+    });
+    expect(invoice.lines[0]!.taxRateBps).toBe(260);
+  });
+
+  it('splits the VAT by rate when usage has another rate', async () => {
+    const ctx = setup({
+      plans: ratedPlans,
+      usage: () => [
+        {
+          description: 'Print supplement',
+          quantity: 1,
+          unitAmount: 1000,
+          taxRateBps: 810,
+        },
+      ],
+    });
+    const first = await invoiceFor(ctx, 'epaper');
+
+    await ctx.subs.markInvoicePaid({ invoiceId: first.id });
+    ctx.advance(29);
+    await ctx.subs.runDue();
+
+    const cycle = ctx.database.tables.invoice.find(
+      (invoice) => invoice.reason === 'subscription_cycle',
+    )!;
+
+    expect(cycle.total).toBe(2999);
+    expect(cycle.taxes).toEqual([
+      { rateBps: 810, net: 925, tax: 75 },
+      { rateBps: 260, net: 1948, tax: 51 },
+    ]);
+    expect(cycle.tax).toBe(126);
+    expect(cycle.taxRateBps).toBe(260);
+    expect(cycle.lines.map((line) => line.taxRateBps)).toEqual([260, 810]);
+  });
+
+  it('rounds totals in CHF to 5 Rappen', async () => {
+    const ctx = setup({
+      plans: ratedPlans,
+      tax: { rateBps: 810, roundToFiveRappen: true },
+    });
+    const invoice = await invoiceFor(ctx, 'epaper');
+
+    expect(invoice).toMatchObject({ total: 2000, rounding: 1 });
+    expect(invoice.subtotal + invoice.tax + invoice.rounding).toBe(2000);
+  });
+
+  it('refuses an invalid rate', () => {
+    expect(() =>
+      setup({
+        plans: [...plans, { ...ratedPlans.at(-1)!, taxRateBps: 8.1 }],
+      }),
+    ).toThrow(/taxRateBps/);
+  });
+});

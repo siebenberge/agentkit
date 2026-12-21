@@ -70,6 +70,7 @@ A plan is plain data in your code – there is no plans table.
 | `prices` | `Partial<Record<'month' \| 'year', PlanPrice>>` | required | Price per interval; `{}` for a free plan |
 | `trialDays` | `number` | none | Free trial on the first subscription of a customer |
 | `hidden` | `boolean` | `false` | Not offered and not purchasable; existing subscriptions keep it |
+| `taxRateBps` | `number` | `tax.rateBps` | VAT rate of this plan, e.g. `260` (2.6 %) for an e-paper; whole number 0–10000 |
 
 ```ts
 import type { Plan } from '@agentkit.ch/subkit';
@@ -215,13 +216,20 @@ discount is invoiced: [concepts](concepts.md#coupons).
 |---|---|---|---|
 | `rateBps` | `number` | required | Rate in basis points: `810` = 8.1 % (Swiss standard rate) |
 | `inclusive` | `boolean` | `true` | `true`: plan prices include VAT. `false`: VAT is added on top |
+| `roundToFiveRappen` | `boolean` | `false` | Round invoice totals in CHF to 5 Rappen (cash rounding, `.025` → `.05`) |
 
-Without `tax` invoices carry no VAT (`taxRateBps: 0`). One rate applies to
-the whole invoice. Per-line rates and 5-Rappen rounding are planned.
+Without `tax` invoices carry no VAT (`taxRateBps: 0`). `rateBps` is the
+default rate; a plan's `taxRateBps` and a usage charge's `taxRateBps` set
+their own. An invoice with lines at several rates lists the VAT per rate
+(`invoice.taxes`); proration and discount lines take the rate of their plan.
+With `roundToFiveRappen` the difference is stored in `invoice.rounding` and
+shown as its own line; VAT is computed before rounding.
 
 ```ts
 tax: { rateBps: 810 },                    // CHF 19.00 incl. 8.1 % VAT
 tax: { rateBps: 810, inclusive: false },  // CHF 19.00 + VAT = CHF 20.54
+tax: { rateBps: 810, roundToFiveRappen: true },
+plans: [{ id: 'epaper', taxRateBps: 260, /* … */ }],
 ```
 
 How totals are computed: [concepts – VAT](concepts.md#vat).
@@ -350,9 +358,10 @@ usage: async ({ customer, plan, periodStart, periodEnd }) => {
 `UsageContext` is `{ customer, subscription, plan, periodStart, periodEnd, reason }`
 – `subscription` as it was during the period, `plan` its plan (`null` if it
 is no longer configured), `periodEnd` exclusive. `UsageCharge` is
-`{ description, quantity, unitAmount }`: `quantity` a whole number, `unitAmount`
+`{ description, quantity, unitAmount, taxRateBps? }`: `quantity` a whole number, `unitAmount`
 in minor units, tax included or excluded like plan prices (`tax`). The line
-amount is `quantity × unitAmount`; charges of `0` add no line.
+amount is `quantity × unitAmount`; charges of `0` add no line. `taxRateBps`
+is the charge's VAT rate (default: the plan's).
 
 | `reason` | When | Where the charges go |
 |---|---|---|

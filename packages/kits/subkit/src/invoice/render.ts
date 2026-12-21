@@ -102,6 +102,17 @@ export function renderInvoiceHtml(options: RenderInvoiceOptions): string {
   if (isOpen) meta.push([t.dueDate, date(invoice.dueAt)]);
   if (invoice.paidAt) meta.push([t.paidAt, date(invoice.paidAt)]);
 
+  const rate = (bps: number) => (bps / 100).toFixed(1);
+  // one VAT line per rate when the lines have several
+  const vatRows =
+    invoice.taxes && invoice.taxes.length > 1
+      ? invoice.taxes
+          .map(
+            (entry) =>
+              `<tr><td class="muted">${e(interpolate(t.vatOn, { rate: rate(entry.rateBps), net: formatMoney(entry.net, invoice.currency, locale) }))}</td><td class="num">${money(entry.tax)}</td></tr>`,
+          )
+          .join('')
+      : `<tr><td class="muted">${e(interpolate(t.vat, { rate: rate(invoice.taxRateBps) }))}</td><td class="num">${money(invoice.tax)}</td></tr>`;
   const refundRows = (invoice.refunds ?? [])
     .map(
       (refund) =>
@@ -187,7 +198,8 @@ export function renderInvoiceHtml(options: RenderInvoiceOptions): string {
     <tbody>${lines}</tbody>
     <tfoot>
       <tr><td class="muted">${e(t.subtotal)}</td><td class="num">${money(invoice.subtotal)}</td></tr>
-      <tr><td class="muted">${e(interpolate(t.vat, { rate: (invoice.taxRateBps / 100).toFixed(1) }))}</td><td class="num">${money(invoice.tax)}</td></tr>
+      ${vatRows}
+      ${invoice.rounding ? `<tr><td class="muted">${e(t.rounding)}</td><td class="num">${money(invoice.rounding)}</td></tr>` : ''}
       <tr class="total"><td>${e(t.total)}</td><td class="num">${money(invoice.total)}</td></tr>
       ${refundRows}
       ${refundedTotal > 0 ? `<tr class="total"><td>${e(t.balance)}</td><td class="num">${money(invoice.total - refundedTotal)}</td></tr>` : ''}

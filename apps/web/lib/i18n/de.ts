@@ -123,7 +123,7 @@ export const de: Dict = {
       },
       {
         title: 'MWST, aber richtig',
-        text: 'Preise inkl. oder exkl. MWST, MWST-Zeile und CHE-Nummer auf jeder Rechnung, ganze Rappen statt Gleitkommazahlen. In shopkit mit Sätzen pro Position (8.1 / 2.6 / 3.8 %) und optionaler Rundung auf 5 Rappen; in subkit folgen sie als Nächstes.',
+        text: 'Preise inkl. oder exkl. MWST, MWST-Zeile und CHE-Nummer auf jeder Rechnung, ganze Rappen statt Gleitkommazahlen. Sätze pro Position (8.1 / 2.6 / 3.8 %) – in shopkit pro Produkt, in subkit pro Plan – und optionale Rundung auf 5 Rappen.',
         status: 'live',
       },
       {

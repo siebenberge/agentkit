@@ -41,7 +41,13 @@ export {
   isSubscriptionError,
   type SubscriptionErrorCode,
 } from './errors';
-export { computeTotals, type TaxConfig } from './tax';
+export {
+  computeInvoiceTotals,
+  computeTotals,
+  roundToFive,
+  type TaxBreakdown,
+  type TaxConfig,
+} from './tax';
 export { addIntervals, nextPeriodEnd } from './periods';
 export type { BankPayment } from './camt';
 export * from './types';

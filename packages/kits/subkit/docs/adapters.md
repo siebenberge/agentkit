@@ -42,6 +42,7 @@ empty fields, and `address` / `lines` / `discount` / `refunds` as plain objects 
 arrays. A subscription row stored without `discount` (before 0.3) is read
 as no discount, one without `trialReminderAt` (before 0.4) as not reminded,
 one without `quantity` (before 0.7) as one seat, one without `pauseAt` (before 0.8) as not paused, an invoice without
+`taxes` / `rounding` (before 0.9) as one rate and no rounding, an invoice without
 `refundedTotal` / `refunds` (before 0.6) as not refunded.
 
 ### `Where` and operators
@@ -230,7 +231,9 @@ All ids are `text` (the engine's ids), dates `timestamptz`, amounts
 | `collection_method` | text | |
 | `currency` | text | |
 | `subtotal`, `tax`, `total` | integer | Net, VAT, gross |
-| `tax_rate_bps` | integer | `810` = 8.1 % |
+| `tax_rate_bps` | integer | `810` = 8.1 % (of the largest amount when lines have several rates) |
+| `taxes` | jsonb, null | `TaxBreakdown[]`: `rateBps`, `net`, `tax` per rate (0.9) |
+| `rounding` | integer, default 0 | 5-Rappen rounding included in `total` (0.9) |
 | `lines` | jsonb | `InvoiceLine[]` |
 | `billing_key` | text, unique | Idempotency key of the invoice |
 | `period_start`, `period_end` | timestamptz | |

@@ -327,6 +327,8 @@ export const de = {
     amount: 'Betrag',
     subtotal: 'Total exkl. MWST',
     vat: 'MWST {{rate}} %',
+    vatOn: 'MWST {{rate}} % auf {{net}}',
+    rounding: 'Rundung',
     total: 'Total',
     refunded: 'Zurückerstattet am {{date}}',
     balance: 'Total nach Rückerstattung',

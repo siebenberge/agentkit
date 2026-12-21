@@ -324,6 +324,8 @@ export const it: Messages = {
     amount: 'Importo',
     subtotal: 'Totale IVA esclusa',
     vat: 'IVA {{rate}} %',
+    vatOn: 'IVA {{rate}} % su {{net}}',
+    rounding: 'Arrotondamento',
     total: 'Totale',
     refunded: 'Rimborsato il {{date}}',
     balance: 'Totale dopo il rimborso',

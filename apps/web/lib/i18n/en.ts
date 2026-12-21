@@ -117,7 +117,7 @@ export const en: Dict = {
       },
       {
         title: 'VAT done right',
-        text: 'Inclusive or exclusive prices, VAT line and CHE number on every invoice, integer Rappen instead of floats. In shopkit with per-line rates (8.1 / 2.6 / 3.8 %) and optional 5-Rappen rounding; next in subkit.',
+        text: 'Inclusive or exclusive prices, VAT line and CHE number on every invoice, integer Rappen instead of floats. Per-line rates (8.1 / 2.6 / 3.8 %) – per product in shopkit, per plan in subkit – and optional 5-Rappen rounding.',
         status: 'live',
       },
       {

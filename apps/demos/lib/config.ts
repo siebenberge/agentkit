@@ -44,6 +44,7 @@ export const SUB_DEFAULTS: DemoConfig = {
   'coupons.welcome.periods': 3,
   'tax.rateBps': '810',
   'tax.inclusive': true,
+  'tax.roundToFiveRappen': false,
   'invoices.dueDays': 30,
   'dunning.retryDays': [1, 3, 5].join(', '),
   'dunning.invoiceGraceDays': 14,
@@ -167,6 +168,16 @@ export const SUB_SECTIONS: ConfigSection[] = [
           fr: 'Prix TVA incluse (B2C). Désactivé : hors TVA (B2B) – le client paie plus.',
           it: 'Prezzi IVA inclusa (B2C). Spento: IVA esclusa (B2B) – il cliente paga di più.',
           en: 'Prices include VAT (B2C). Off: VAT on top (B2B) – customers pay more.',
+        },
+      },
+      {
+        key: 'tax.roundToFiveRappen',
+        type: 'bool',
+        hint: {
+          de: 'Rechnungstotal auf 5 Rappen runden – die Rundung steht als eigene Zeile auf der Rechnung.',
+          fr: 'Arrondir le total de la facture à 5 centimes – l’arrondi figure sur sa propre ligne.',
+          it: 'Arrotondare il totale della fattura a 5 centesimi – l’arrotondamento ha una riga propria.',
+          en: 'Round invoice totals to 5 Rappen – the rounding is its own line on the invoice.',
         },
       },
       {
@@ -621,6 +632,10 @@ export function subCode(c: DemoConfig): CodeLine[] {
     {
       key: 'tax.inclusive',
       text: `    inclusive: ${String(c['tax.inclusive'])},`,
+    },
+    {
+      key: 'tax.roundToFiveRappen',
+      text: `    roundToFiveRappen: ${String(c['tax.roundToFiveRappen'])},`,
     },
     { text: '  },' },
     {
