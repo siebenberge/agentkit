@@ -71,6 +71,9 @@ export const de = {
         'Pausiert ab dem {{date}} – bis dahin bleibt dein Plan aktiv.',
       scheduledChange:
         'Ab dem {{date}} wechselst du auf {{plan}} ({{interval}}).',
+      quantity: '{{quantity}} Einheiten.',
+      scheduledQuantity:
+        'Ab dem {{date}} zahlst du noch für {{quantity}} Einheiten.',
       discount: 'Gutschein «{{name}}»: {{discount}}, {{duration}}.',
     },
     discount: {
@@ -106,6 +109,7 @@ export const de = {
       title: 'Pläne',
       description:
         'Alle Preise inkl. MWST. Jederzeit kündbar auf Ende der Laufzeit.',
+      pausedHint: 'Setze dein Abo fort, um den Plan zu wechseln.',
       save: '−{{percent}} %',
       current: 'Aktueller Plan',
       choose: 'Plan wählen',
@@ -197,6 +201,8 @@ export const de = {
       title: 'Abo kündigen?',
       description:
         'Dein Plan bleibt bis am {{date}} aktiv, danach wechselst du automatisch auf den kostenlosen Plan. Du kannst die Kündigung bis dahin zurücknehmen.',
+      descriptionNow:
+        'Dein Abo endet sofort und du wechselst auf den kostenlosen Plan. Offene Rechnungen bleiben geschuldet.',
       keep: 'Abo behalten',
       confirm: 'Kündigen',
     },
@@ -220,6 +226,11 @@ export const de = {
       plan: 'Plan',
       invoice: 'Rechnung',
       amount: 'Betrag',
+    },
+    unexpectedReasons: {
+      already_paid: 'Die Rechnung war bereits bezahlt.',
+      void: 'Die Rechnung ist storniert.',
+      amount_mismatch: 'Der Betrag stimmt nicht mit der Rechnung überein.',
     },
     subscriptionActivated: {
       subject: 'Dein {{productName}}-Abo ist aktiv',
@@ -297,6 +308,20 @@ export const de = {
       body: 'Die Rechnung über {{amount}} ist trotz Erinnerung noch offen. Die Funktionen deines Plans sind gesperrt, bis sie bezahlt ist. Deine Daten bleiben erhalten.',
       cta: 'Rechnung bezahlen',
       dateLabel: 'War fällig am',
+    },
+    cancellationScheduled: {
+      subject: 'Kündigung deines {{productName}}-Abos bestätigt',
+      heading: 'Deine Kündigung ist eingegangen',
+      body: 'Wir haben deine Kündigung erhalten. Dein Abo {{planName}} bleibt bis am {{date}} aktiv, danach nutzt du {{productName}} mit dem kostenlosen Plan weiter. Bis dahin kannst du die Kündigung in der Abo-Verwaltung zurücknehmen.',
+      cta: 'Abo verwalten',
+      dateLabel: 'Aktiv bis',
+    },
+    unexpectedPayment: {
+      subject: 'Unerwartete Zahlung zu Rechnung {{invoiceNumber}}',
+      heading: 'Eine Zahlung konnte nicht verbucht werden',
+      body: 'Von {{customerName}} sind {{amount}} eingegangen (Transaktion {{transactionId}}), die keine offene Rechnung begleichen: {{reason}} Prüfe die Zahlung beim Zahlungsanbieter und erstatte sie, falls nötig.',
+      cta: 'Rechnung prüfen',
+      dateLabel: 'Datum',
     },
     subscriptionCanceled: {
       subject: 'Dein {{productName}}-Abo wurde beendet',

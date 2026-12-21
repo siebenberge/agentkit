@@ -124,7 +124,9 @@ type RateLimitCheck<C> =
   | { route: 'webhook'; request: Request }
   | { route: 'webhook-reference'; request: Request; reference: WebhookReference }
   | {
-      route: 'subscribe' | 'payment-method' | 'promotion-code';
+      route:
+        | 'subscribe' | 'payment-method' | 'promotion-code'
+        | 'change-plan' | 'invoice-payment'; // 0.11
       request: Request;
       customer: C;
     };
@@ -137,6 +139,7 @@ type RateLimitDecision = { allowed: boolean; retryAfterSeconds?: number };
 | `webhook` | Every webhook request, before anything is parsed | IP |
 | `webhook-reference` | Before a known checkout / invoice is verified with the provider's API | `reference.kind` + `reference.id` (all attempts of one invoice share it) |
 | `subscribe`, `payment-method` | Each creates a checkout and a hosted payment page, after `authorize` | `customer.externalId` |
+| `change-plan`, `invoice-payment` (0.11) | A plan change may charge the card; `/invoices/:id/pay` creates a payment page | `customer.externalId` |
 | `promotion-code` | Each check of a promotion code the customer typed (`/promotion-code`, and `/subscribe` with a code) – keep it tight so codes cannot be guessed | `customer.externalId` (and the IP) |
 
 Unknown references never reach `webhook-reference` – they cost no API
@@ -296,17 +299,20 @@ Errors: `INVALID_INPUT` (no code), `PLAN_NOT_FOUND` (404),
 
 ### `POST /change-plan`
 
-Body: `{ "planId": "pro", "interval": "month" }`. Calls `changePlan()`.
+Body: `{ "planId": "pro", "interval": "month" }`. Runs
+`rateLimit({ route: 'change-plan' })` and calls `changePlan()`.
 Response: `{ "type": "changed" | "scheduled" | "unchanged", "effectiveAt":
 "2026-11-15T09:00:00.000Z" | null }` (`effectiveAt` only for `scheduled`).
 
 Errors: `CUSTOMER_NOT_FOUND`, `PLAN_NOT_FOUND` (404), `NO_SUBSCRIPTION`,
 `PLAN_NOT_PURCHASABLE`, `INVALID_STATE`, `PAYMENT_METHOD_REQUIRED`,
-`PAYMENT_FAILED` (400), `BUSY` (409), `PROVIDER_UNAVAILABLE` (503).
+`PAYMENT_FAILED` (400), `BUSY` (409), `RATE_LIMITED` (429),
+`PROVIDER_UNAVAILABLE` (503).
 
 ### `POST /cancel` and `POST /resume`
 
-Body `{}`. Cancel at the period end / withdraw the cancellation or a
+Body `{}`. Cancel at the period end (a `paused` or `unpaid` subscription
+ends now) / withdraw the cancellation or a
 scheduled pause, or end a pause now (`resume()`: a new period starts and
 is invoiced). Response `{ "success": true }`. Pausing is not offered here –
 your app decides it with `subscriptions.pause()` (or the MCP tool);
@@ -330,10 +336,10 @@ Body `{}`. Needs `send_invoice` in `collectionMethods`. Calls
 
 ### `POST /invoices/:id/pay`
 
-Body `{}`. Needs `charge_automatically` in `collectionMethods`. Calls
-`payInvoice()`. Response: `{ "url": "https://…" }` – the provider's payment
+Body `{}`. Needs `charge_automatically` in `collectionMethods`. Runs
+`rateLimit({ route: 'invoice-payment' })` and calls `payInvoice()`. Response: `{ "url": "https://…" }` – the provider's payment
 page. Errors: `INVOICE_NOT_FOUND`, `CUSTOMER_NOT_FOUND` (404),
-`INVALID_STATE` (400), `BUSY` (409).
+`INVALID_STATE` (400), `BUSY` (409), `RATE_LIMITED` (429).
 
 ### `GET /invoices/:id`
 

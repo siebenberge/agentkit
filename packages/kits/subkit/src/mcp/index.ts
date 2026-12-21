@@ -322,7 +322,7 @@ export function subscriptionTools(subscriptions: Subscriptions): McpTool[] {
       name: 'mark_invoice_paid',
       title: 'Mark invoice paid',
       description:
-        'Record a payment that arrived outside the provider, e.g. a bank transfer: marks the invoice paid, sends the receipt and unlocks the subscription like any payment.',
+        'Record a payment that arrived outside the provider, e.g. a bank transfer: marks the invoice paid, sends the receipt and unlocks the subscription like any payment. Refused for a void invoice.',
       inputSchema: {
         type: 'object',
         properties: {

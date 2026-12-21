@@ -44,6 +44,8 @@ export type AuthorizedCustomer = {
  *   is verified with the provider's API (e.g. per reference)
  * - `subscribe`, `payment-method`: each creates a checkout and a hosted
  *   payment page (e.g. per customer), after `authorize`
+ * - `change-plan`, `invoice-payment` (0.11): a plan change may charge the
+ *   card, an online payment creates a payment page (e.g. per customer)
  * - `promotion-code`: each check of a code the customer typed – limit it
  *   (e.g. per customer and IP) so codes cannot be guessed by trying
  */
@@ -55,7 +57,12 @@ export type RateLimitCheck<C extends AuthorizedCustomer = AuthorizedCustomer> =
       reference: WebhookReference;
     }
   | {
-      route: 'subscribe' | 'payment-method' | 'promotion-code';
+      route:
+        | 'subscribe'
+        | 'payment-method'
+        | 'promotion-code'
+        | 'change-plan'
+        | 'invoice-payment';
       request: Request;
       customer: C;
     };
@@ -274,10 +281,15 @@ export function createSubscriptionsHandler<
         }
 
         case '/change-plan': {
+          const planId = text(body.planId);
+          const interval = oneOf(body.interval, INTERVALS);
+
+          await limit({ route: 'change-plan', request, customer });
+
           const result = await subscriptions.changePlan({
             externalId,
-            planId: text(body.planId),
-            interval: oneOf(body.interval, INTERVALS),
+            planId,
+            interval,
           });
 
           return json<ChangePlanResultDto>({
@@ -327,6 +339,8 @@ export function createSubscriptionsHandler<
         if (!allowedMethods().includes('charge_automatically')) {
           throw new HttpError(400, 'COLLECTION_METHOD_UNAVAILABLE');
         }
+
+        await limit({ route: 'invoice-payment', request, customer });
 
         return json(
           await subscriptions.payInvoice({

@@ -70,6 +70,8 @@ export const en: Messages = {
       pauseScheduled:
         'Paused from {{date}} – your plan stays active until then.',
       scheduledChange: 'From {{date}} you switch to {{plan}} ({{interval}}).',
+      quantity: '{{quantity}} units.',
+      scheduledQuantity: 'From {{date}} you pay for {{quantity}} units.',
       discount: 'Promotion “{{name}}”: {{discount}}, {{duration}}.',
     },
     discount: {
@@ -105,6 +107,7 @@ export const en: Messages = {
       title: 'Plans',
       description:
         'All prices incl. VAT. Cancel anytime to the end of the term.',
+      pausedHint: 'Resume your subscription to change the plan.',
       save: '−{{percent}} %',
       current: 'Current plan',
       choose: 'Choose plan',
@@ -194,6 +197,8 @@ export const en: Messages = {
       title: 'Cancel subscription?',
       description:
         'Your plan stays active until {{date}}, then you switch to the free plan automatically. You can withdraw the cancellation until then.',
+      descriptionNow:
+        'Your subscription ends right away and you move to the free plan. Open invoices remain due.',
       keep: 'Keep subscription',
       confirm: 'Cancel',
     },
@@ -217,6 +222,11 @@ export const en: Messages = {
       plan: 'Plan',
       invoice: 'Invoice',
       amount: 'Amount',
+    },
+    unexpectedReasons: {
+      already_paid: 'The invoice was already paid.',
+      void: 'The invoice is void.',
+      amount_mismatch: 'The amount does not match the invoice.',
     },
     subscriptionActivated: {
       subject: 'Your {{productName}} subscription is active',
@@ -294,6 +304,20 @@ export const en: Messages = {
       body: 'The invoice of {{amount}} is still open despite our reminder. The features of your plan are locked until it is paid. Your data is kept.',
       cta: 'Pay invoice',
       dateLabel: 'Was due on',
+    },
+    cancellationScheduled: {
+      subject: 'Your {{productName}} cancellation is confirmed',
+      heading: 'We received your cancellation',
+      body: 'We received your cancellation. Your {{planName}} subscription stays active until {{date}}, then you continue on the free plan of {{productName}}. Until then you can take the cancellation back on the billing page.',
+      cta: 'Manage subscription',
+      dateLabel: 'Active until',
+    },
+    unexpectedPayment: {
+      subject: 'Unexpected payment for invoice {{invoiceNumber}}',
+      heading: 'A payment could not be booked',
+      body: '{{amount}} arrived from {{customerName}} (transaction {{transactionId}}) and settles no open invoice: {{reason}} Check the payment with the payment provider and refund it if necessary.',
+      cta: 'Check invoice',
+      dateLabel: 'Date',
     },
     subscriptionCanceled: {
       subject: 'Your {{productName}} subscription has ended',

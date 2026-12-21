@@ -369,7 +369,7 @@ describe('card subscriptions', () => {
     expect(ctx.events.filter((e) => e.type === 'invoice.paid')).toHaveLength(1);
   });
 
-  it('rejects a payment that does not match the invoice', async () => {
+  it('activates nothing for a payment that does not match the invoice', async () => {
     await ctx.subs.upsertCustomer({
       externalId: 'acc_1',
       email: 'a@b.ch',
@@ -393,8 +393,17 @@ describe('card subscriptions', () => {
       },
     ]);
 
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(200);
     expect((await ctx.subs.getOverview('acc_1')).subscription).toBeNull();
+    expect(ctx.events.at(-1)).toMatchObject({
+      type: 'payment.unexpected',
+      reason: 'amount_mismatch',
+      transactionId: 'tx_x',
+      amount: 1,
+      customer: { externalId: 'acc_1' },
+    });
+    // the checkout can still be paid with the right amount
+    expect(ctx.database.tables.checkout[0]?.status).toBe('open');
   });
 
   it('charges the token at every renewal, exactly once', async () => {
@@ -854,10 +863,6 @@ describe('card subscriptions', () => {
   });
 
   it('reports a card payment of an invoice that was booked manually', async () => {
-    const errors: string[] = [];
-    ctx = setup({
-      logger: { info: () => undefined, error: (_, msg) => errors.push(msg) },
-    });
     await subscribeWithCard(ctx);
     ctx.results.push({ status: 'pending', transactionId: 'tx_pending' });
 
@@ -880,9 +885,12 @@ describe('card subscriptions', () => {
       },
     ]);
 
-    expect(errors).toContain(
-      'subscriptions: invoice paid twice – refund the second payment',
-    );
+    expect(ctx.events.at(-1)).toMatchObject({
+      type: 'payment.unexpected',
+      reason: 'already_paid',
+      transactionId: 'tx_pending',
+      amount: invoice.total,
+    });
   });
 
   it('finishes a checkout when the first webhook delivery failed half-way', async () => {
@@ -1203,14 +1211,13 @@ describe('card subscriptions', () => {
       ctx.subs.cancel({ externalId: 'acc_1', immediately: true }),
     ).rejects.toMatchObject({ code: 'NO_SUBSCRIPTION' });
 
-    // marking its (void) invoice paid changes nothing
-    expect(
-      (
-        await ctx.subs.markInvoicePaid({
-          invoiceId: ctx.database.tables.invoice[0]!.id,
-        })
-      ).status,
-    ).toBe('void');
+    // its void invoice cannot be marked paid
+    await expect(
+      ctx.subs.markInvoicePaid({
+        invoiceId: ctx.database.tables.invoice[0]!.id,
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+    expect(ctx.database.tables.invoice[0]?.status).toBe('void');
 
     await ctx.webhook([
       {
@@ -3908,5 +3915,441 @@ describe('reminder fees', () => {
     expect(() => setup({ dunning: { reminderFees: [12.5] } })).toThrow(
       /reminderFees/,
     );
+  });
+});
+
+describe('review fixes 0.11', () => {
+  /** Subscribes by invoice; the first invoice is paid unless `paid: false`. */
+  async function subscribeByInvoice(
+    ctx: ReturnType<typeof setup>,
+    options: {
+      externalId?: string;
+      planId?: string;
+      quantity?: number;
+      paid?: boolean;
+    } = {},
+  ) {
+    const externalId = options.externalId ?? 'acc_1';
+
+    await ctx.subs.upsertCustomer({ externalId, email: 'a@b.ch', name: 'A' });
+    const result = await ctx.subs.subscribe({
+      externalId,
+      planId: options.planId ?? 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      quantity: options.quantity,
+      urls,
+    });
+
+    if (result.type !== 'subscribed' || !result.invoice) {
+      throw new Error('expected an invoice');
+    }
+
+    if (options.paid !== false) {
+      await ctx.subs.markInvoicePaid({ invoiceId: result.invoice.id });
+    }
+
+    return result.invoice;
+  }
+
+  const subscriptionOf = async (
+    ctx: ReturnType<typeof setup>,
+    externalId = 'acc_1',
+  ) => (await ctx.subs.getOverview(externalId)).subscription!;
+
+  const paid = (
+    referenceId: string,
+    amount: number,
+    transactionId = 'tx_web',
+  ): ProviderEvent => ({
+    type: 'payment.succeeded',
+    referenceId,
+    transactionId,
+    amount,
+    currency: 'CHF',
+  });
+
+  it('books a payment made on a page from before the reminder fee', async () => {
+    const closed: string[] = [];
+    const fake = fakeProvider();
+    const ctx = setup({
+      provider: {
+        ...fake.provider,
+        cancelHostedPayment: (reference) => {
+          closed.push(reference);
+          return Promise.resolve();
+        },
+      },
+      dunning: { reminderFees: [500, 1000] },
+    });
+    const invoice = await subscribeByInvoice(ctx, { paid: false });
+
+    await ctx.subs.payInvoice({
+      externalId: 'acc_1',
+      invoiceId: invoice.id,
+      urls,
+    });
+    ctx.advance(31);
+    await ctx.subs.runDue();
+
+    const page = fake.hosted.at(-1)!;
+
+    expect(closed).toEqual(['gw_1']);
+    expect(ctx.database.tables.invoice[0]?.total).toBe(1500);
+
+    // the customer had it open already
+    const response = await ctx.webhook([paid(page.referenceId, page.amount)]);
+
+    expect(response.status).toBe(200);
+    expect(ctx.database.tables.invoice[0]).toMatchObject({
+      status: 'paid',
+      total: 1000,
+      subtotal: invoice.subtotal,
+      tax: invoice.tax,
+      taxes: invoice.taxes,
+      rounding: 0,
+      lines: invoice.lines,
+    });
+    expect((await subscriptionOf(ctx)).status).toBe('active');
+  });
+
+  it('reports a payment of another amount and keeps the invoice open', async () => {
+    const ctx = setup({ dunning: { reminderFees: [500] } });
+    const invoice = await subscribeByInvoice(ctx, { paid: false });
+
+    ctx.advance(31);
+    await ctx.subs.runDue();
+    await ctx.webhook([paid(`in_${invoice.id}_link`, 1200)]);
+
+    expect(ctx.database.tables.invoice[0]).toMatchObject({
+      status: 'open',
+      total: 1500,
+    });
+    expect(ctx.events.at(-1)).toMatchObject({
+      type: 'payment.unexpected',
+      reason: 'amount_mismatch',
+      amount: 1200,
+    });
+  });
+
+  it('refuses a payment link while the card is being charged', async () => {
+    const ctx = setup();
+    await subscribeWithCard(ctx);
+    ctx.advance(29);
+
+    const charge = ctx.provider.chargeToken.bind(ctx.provider);
+    const attempts: unknown[] = [];
+
+    ctx.provider.chargeToken = async (params) => {
+      const invoice = ctx.database.tables.invoice.find(
+        (row) => row.status === 'open',
+      )!;
+
+      attempts.push(
+        await ctx.subs
+          .payInvoice({ externalId: 'acc_1', invoiceId: invoice.id, urls })
+          .catch((error: { code: string }) => error.code),
+      );
+      // a new card can be saved, without paying the invoice a second time
+      await ctx.subs.updatePaymentMethod({ externalId: 'acc_1', urls });
+
+      return charge(params);
+    };
+
+    await ctx.subs.runDue();
+
+    expect(attempts).toEqual(['BUSY']);
+    expect(ctx.hosted.at(-1)?.mode).toBe('save');
+  });
+
+  it('moves a scheduled pause with the period, or withdraws it', async () => {
+    const ctx = setup();
+    await subscribeByInvoice(ctx);
+    await ctx.subs.pause({ externalId: 'acc_1' });
+    await ctx.subs.changePlan({
+      externalId: 'acc_1',
+      planId: 'pro',
+      interval: 'year',
+    });
+
+    const moved = await subscriptionOf(ctx);
+    expect(moved.pauseAt).toEqual(moved.currentPeriodEnd);
+
+    const other = setup();
+    await subscribeByInvoice(other);
+    await other.subs.pause({
+      externalId: 'acc_1',
+      resumesAt: new Date('2026-04-15T08:00:00.000Z'),
+    });
+    await other.subs.changePlan({
+      externalId: 'acc_1',
+      planId: 'pro',
+      interval: 'year',
+    });
+
+    expect(await subscriptionOf(other)).toMatchObject({
+      pauseAt: null,
+      resumesAt: null,
+    });
+  });
+
+  it('resumes paused subscriptions behind ones that wait for a payment', async () => {
+    const ctx = setup();
+
+    for (const externalId of ['acc_1', 'acc_2', 'acc_3']) {
+      const invoice = await subscribeByInvoice(ctx, {
+        externalId,
+        paid: externalId === 'acc_3',
+      });
+      await ctx.subs.pause({
+        externalId,
+        resumesAt: new Date('2026-03-20T08:00:00.000Z'),
+      });
+
+      if (externalId !== 'acc_3') {
+        expect(invoice.status).toBe('open');
+      }
+    }
+
+    ctx.clock.now = new Date('2026-03-01T10:00:00.000Z');
+    await ctx.subs.runDue();
+    ctx.clock.now = new Date('2026-03-21T10:00:00.000Z');
+
+    // drop the dunning state: only the pause matters here
+    for (const row of ctx.database.tables.subscription) {
+      expect(['paused', 'past_due']).toContain(row.status);
+      row.status = 'paused';
+    }
+
+    for (const row of ctx.database.tables.invoice) row.nextAttemptAt = null;
+
+    const summary = await ctx.subs.runDue({ limit: 1 });
+
+    expect(summary.renewed).toBe(1);
+    expect((await subscriptionOf(ctx, 'acc_3')).status).toBe('active');
+    expect((await subscriptionOf(ctx, 'acc_1')).status).toBe('paused');
+
+    // the blocked ones do not count as a full batch
+    ctx.advance(-0.01);
+    expect((await ctx.subs.runDue({ limit: 1 })).saturated).toBe(false);
+  });
+
+  it('leaves the grace days between two reminders when runDue was down', async () => {
+    const ctx = setup({ dunning: { reminderFees: [500, 2000] } });
+    await subscribeByInvoice(ctx, { paid: false });
+
+    ctx.advance(75);
+    await ctx.subs.runDue();
+    ctx.advance(0.01);
+    await ctx.subs.runDue();
+
+    const overdue = () =>
+      ctx.events.filter((event) => event.type === 'invoice.overdue').length;
+
+    expect(overdue()).toBe(1);
+    expect((await subscriptionOf(ctx)).status).toBe('past_due');
+
+    ctx.advance(15);
+    await ctx.subs.runDue();
+    expect(overdue()).toBe(2);
+    expect((await subscriptionOf(ctx)).status).toBe('unpaid');
+  });
+
+  it('changes the card and the seats of plans that are not sold any more', async () => {
+    const ctx = setup();
+    await subscribeWithCard(ctx);
+
+    const withPlans = (next: Plan[]) =>
+      createSubscriptions({
+        database: ctx.database,
+        provider: ctx.provider,
+        plans: next,
+        defaultPlanId: 'free',
+        now: () => new Date(ctx.clock.now),
+      });
+
+    await expect(
+      withPlans(
+        plans.filter((plan) => plan.id !== 'basic'),
+      ).updatePaymentMethod({ externalId: 'acc_1', urls }),
+    ).resolves.toMatchObject({ url: expect.any(String) as string });
+
+    const hidden = withPlans(
+      plans.map((plan) =>
+        plan.id === 'basic' ? { ...plan, hidden: true } : plan,
+      ),
+    );
+
+    await expect(
+      hidden.changePlan({
+        externalId: 'acc_1',
+        planId: 'basic',
+        interval: 'month',
+        quantity: 5,
+      }),
+    ).resolves.toMatchObject({ type: 'changed' });
+    await expect(
+      hidden.changePlan({
+        externalId: 'acc_1',
+        planId: 'basic',
+        interval: 'year',
+      }),
+    ).rejects.toMatchObject({ code: 'PLAN_NOT_PURCHASABLE' });
+  });
+
+  it('emits subscription.updated when the current plan withdraws a cancellation', async () => {
+    const ctx = setup();
+    await subscribeByInvoice(ctx);
+    await ctx.subs.cancel({ externalId: 'acc_1' });
+
+    const change = () =>
+      ctx.subs.changePlan({
+        externalId: 'acc_1',
+        planId: 'basic',
+        interval: 'month',
+      });
+    const updates = () =>
+      ctx.events.filter((event) => event.type === 'subscription.updated')
+        .length;
+    const before = updates();
+
+    expect((await change()).type).toBe('unchanged');
+    expect(updates()).toBe(before + 1);
+
+    // nothing to withdraw, nothing to report
+    await change();
+    expect(updates()).toBe(before + 1);
+  });
+
+  it('keeps the subscription when its final invoice cannot be created', async () => {
+    const usage = () => [
+      { description: 'Orders', quantity: 3, unitAmount: 100 },
+    ];
+    const ctx = setup({ usage });
+    await subscribeByInvoice(ctx);
+    ctx.advance(3);
+
+    const create = ctx.database.transaction!.bind(ctx.database);
+    let fail = true;
+
+    ctx.database.transaction = (fn) =>
+      create((tx) =>
+        fn({
+          ...tx,
+          create: (model, data) =>
+            fail && model === 'invoice'
+              ? Promise.reject(new Error('connection lost'))
+              : tx.create(model, data),
+        }),
+      );
+
+    await expect(
+      ctx.subs.cancel({ externalId: 'acc_1', immediately: true }),
+    ).rejects.toThrow('connection lost');
+    expect((await subscriptionOf(ctx)).status).toBe('active');
+
+    fail = false;
+    await ctx.subs.cancel({ externalId: 'acc_1', immediately: true });
+    expect(ctx.database.tables.invoice.at(-1)).toMatchObject({
+      reason: 'subscription_final',
+      total: 300,
+    });
+  });
+
+  describe('refunds made at the provider', () => {
+    const refunded = (
+      referenceId: string,
+      transactionId: string,
+      fields: Partial<Extract<ProviderEvent, { type: 'payment.refunded' }>>,
+    ): ProviderEvent => ({
+      type: 'payment.refunded',
+      referenceId,
+      transactionId,
+      refundId: 're_1',
+      amount: 400,
+      currency: 'CHF',
+      chargeback: false,
+      ...fields,
+    });
+
+    it('records them once, up to what was paid', async () => {
+      const ctx = setup();
+      await subscribeWithCard(ctx);
+      const reference = ctx.hosted[0]!.referenceId;
+      const event = refunded(reference, 'tx_first', {});
+
+      await ctx.webhook([event]);
+      await ctx.webhook([event]);
+
+      const invoice = () => ctx.database.tables.invoice[0]!;
+
+      expect(invoice()).toMatchObject({ status: 'paid', refundedTotal: 400 });
+
+      await ctx.webhook([
+        refunded(reference, 'tx_first', {
+          refundId: 're_2',
+          amount: 1000,
+          chargeback: true,
+        }),
+      ]);
+
+      expect(invoice().refundedTotal).toBe(1000);
+      expect(invoice().refunds?.[1]).toMatchObject({
+        amount: 600,
+        chargeback: true,
+        providerRefundId: 're_2',
+      });
+      expect(
+        invoice().refunds!.reduce((sum, entry) => sum + entry.tax, 0),
+      ).toBe(invoice().tax);
+      expect(
+        ctx.events.filter((entry) => entry.type === 'invoice.refunded'),
+      ).toHaveLength(2);
+    });
+
+    it('recognises its own refund and ignores other payments', async () => {
+      const ctx = setup();
+      ctx.provider.refund = () => Promise.resolve({ refundId: 'tx_first' });
+      await subscribeWithCard(ctx);
+      const reference = ctx.hosted[0]!.referenceId;
+      const invoiceId = ctx.database.tables.invoice[0]!.id;
+
+      await ctx.subs.refundInvoice({ invoiceId, amount: 400 });
+      await ctx.webhook([
+        refunded(reference, 'tx_first', { refundId: 're_9' }),
+        refunded(reference, 'tx_other', { refundId: 're_10' }),
+      ]);
+
+      expect(ctx.database.tables.invoice[0]).toMatchObject({
+        refundedTotal: 400,
+        refunds: [{ providerRefundId: 're_9' }],
+      });
+    });
+
+    it('keeps the refund id when the notification is faster', async () => {
+      const ctx = setup();
+      await subscribeWithCard(ctx);
+      const reference = ctx.hosted[0]!.referenceId;
+      const invoiceId = ctx.database.tables.invoice[0]!.id;
+      const event = refunded(reference, 'tx_first', { refundId: 're_9' });
+
+      ctx.provider.refund = async () => {
+        await ctx.webhook([event]);
+
+        return { refundId: 'tx_first' };
+      };
+
+      const { refund } = await ctx.subs.refundInvoice({
+        invoiceId,
+        amount: 400,
+      });
+      await ctx.webhook([event]);
+
+      expect(refund.providerRefundId).toBe('re_9');
+      expect(ctx.database.tables.invoice[0]).toMatchObject({
+        refundedTotal: 400,
+        refunds: [{ providerRefundId: 're_9' }],
+      });
+    });
   });
 });

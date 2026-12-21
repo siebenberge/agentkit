@@ -38,8 +38,9 @@ createSubscriptions({ /* … */ onEvent: emails });
 | `locale` | `string \| (customer) => string \| Promise<string>` | `'de'` | Language per customer |
 | `messages` | `MessageOverrides` | none | Your own texts (`messages.email`) |
 | `accentColor` | `string` | `#111827` | Button color |
+| `operator` | `{ email, url, locale? }` | none | You: gets the `unexpectedPayment` email (0.11). `url(customer, invoice)` is the link in it, e.g. the invoice in your admin |
 
-`to` is the customer's email. The HTML uses inline styles and tables (mail
+`to` is the customer's email (`operator.email` for `unexpectedPayment`). The HTML uses inline styles and tables (mail
 client safe); all values are escaped. `send` errors end up in the engine's
 log like any `onEvent` error – they do not undo the billing change.
 
@@ -52,14 +53,16 @@ log like any `onEvent` error – they do not undo the billing change.
 | `trialEnding` | `subscription.trial_will_end` | billing |
 | `invoiceCreated` | `invoice.created` of an open `send_invoice` invoice | invoice |
 | `paymentSucceeded` | `invoice.paid` (receipt) | invoice |
-| `invoiceRefunded` | `invoice.refunded` (amount and date of the refund) | invoice |
+| `invoiceRefunded` | `invoice.refunded` (amount and date of the refund; not for a chargeback) | invoice |
 | `paymentFailed` | `invoice.payment_failed`, `final: false` | billing |
 | `paymentFailedFinal` | `invoice.payment_failed`, `final: true` | billing |
 | `invoiceOverdue` | `invoice.overdue`, `final: false` | invoice |
 | `invoiceOverdueFinal` | `invoice.overdue`, `final: true` | invoice |
 | `subscriptionPaused` | `subscription.pause_scheduled` (pause date) | billing |
+| `cancellationScheduled` | `subscription.cancel_scheduled` (end date, 0.11) | billing |
 | `subscriptionCanceled` | `subscription.canceled` | billing |
 | `subscriptionCanceledUnpaid` | `subscription.canceled` with `reason: 'unpaid'` | billing |
+| `unexpectedPayment` | `payment.unexpected`, to `operator.email` (0.11) | `operator.url` |
 
 The final failure and overdue emails are skipped when the invoice was
 written off (`finalAction: 'cancel'`) – `subscriptionCanceledUnpaid` says
@@ -90,7 +93,7 @@ const { subject, html, text } = renderBillingEmail(
 
 `BillingEmailData`: `kind`, `productName`, `customerName`, `ctaUrl` and the
 optional `planName`, `invoiceNumber`, `amount`, `date` (already
-formatted). Options: `locale`, `messages`, `accentColor`.
+formatted), for `unexpectedPayment` also `transactionId` and `reason`. Options: `locale`, `messages`, `accentColor`.
 
 ## Invoices
 
@@ -133,7 +136,8 @@ const html = renderInvoiceHtml({
 | `accentColor` | `string` | `#111827` | Title color |
 
 The page shows the lines, net total, VAT with its rate (one line per rate
-when the invoice has several), a 5-Rappen rounding line and the total,
+when the invoice has several; none of it on an invoice without VAT from a
+seller without `vatNumber`, 0.11), a 5-Rappen rounding line and the total,
 service period, due date (open) or paid date, and a status badge. Refunds
 (`refundInvoice()`) follow the total, each with its date, then the total
 after refunds; the badge says refunded or partially refunded. The

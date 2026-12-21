@@ -607,8 +607,8 @@ export const fr: Dict = {
       },
       'subkit.INVALID_STATE': {
         cause:
-          'Impossible dans l’état actuel : le paiement de l’abonnement n’est pas terminé, ou une facture ouverte doit être réglée avant un changement de plan.',
-        fix: 'Terminez ou annulez le paiement, ou payez la facture ouverte, puis réessayez.',
+          'Impossible dans l’état actuel : le paiement de l’abonnement n’est pas terminé, une facture ouverte doit être réglée avant un changement de plan, l’abonnement est en pause, ou la facture est annulée.',
+        fix: 'Terminez ou annulez le paiement, payez la facture ouverte ou reprenez l’abonnement, puis réessayez.',
       },
       'subkit.PAYMENT_METHOD_REQUIRED': {
         cause:

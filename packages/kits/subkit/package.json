@@ -1,6 +1,6 @@
 {
   "name": "@agentkit.ch/subkit",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Subscription engine for SaaS: tokenize a payment method once, charge it every period. Self-service API, React billing page, emails and invoices included. Database- and framework-agnostic (zahls.ch provider included).",
   "keywords": [
     "subscriptions",
@@ -172,10 +172,13 @@
     }
   },
   "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "22.20.5",
     "@types/react": "19.2.18",
     "drizzle-kit": "0.31.11",
     "drizzle-orm": "0.45.3",
+    "jsdom": "26.1.0",
     "postgres": "3.4.9",
     "react": "19.2.8",
     "react-dom": "19.2.8",

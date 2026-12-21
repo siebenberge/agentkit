@@ -244,7 +244,8 @@ Upgrades apply now with a prorated charge (card) or invoice; downgrades and
 year → month switches are scheduled for the period end; the current plan
 withdraws a scheduled change or cancellation. `quantity` changes the
 seats, also of the same plan: more seats are an upgrade (prorated now, the
-plan keeps the price it was bought at), fewer seats are scheduled
+plan keeps the price it was bought at – also when it is `hidden` now),
+fewer seats are scheduled
 (`scheduledQuantity`) and billed from the next period. Call it when your
 app's seat count changes (members added, users removed). Rules:
 [concepts – plan changes](concepts.md#plan-changes-and-proration).
@@ -253,13 +254,14 @@ app's seat count changes (members added, users removed). Rules:
 |---|---|
 | `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION` | No customer / no live subscription |
 | `PLAN_NOT_FOUND`, `PLAN_NOT_PURCHASABLE` | Target plan unknown, without that price, or hidden |
-| `INVALID_STATE` | `past_due` or `unpaid`, or `quantity` not a whole number from 1 |
+| `INVALID_STATE` | `past_due`, `unpaid` or `paused`, or `quantity` not a whole number from 1 |
 | `BUSY` | Changed concurrently, an upgrade charge is still running, or the renewal is due |
 | `PAYMENT_METHOD_REQUIRED` | Card upgrade without an active payment method |
 | `PAYMENT_FAILED` | The upgrade charge was declined (old plan kept) |
 | `PROVIDER_UNAVAILABLE` | The provider could not process the charge (old plan kept) |
 
-Events: `subscription.updated` (not for `unchanged`), plus
+Events: `subscription.updated` (for `unchanged` only when it withdrew
+something), plus
 `invoice.created` for an invoiced upgrade or `invoice.paid` for a charged
 one.
 
@@ -270,7 +272,8 @@ cancel(params: { externalId: string; immediately?: boolean }): Promise<Subscript
 ```
 
 Cancels at the period end (`cancelAtPeriodEnd: true`), or now with
-`immediately: true`. An `unpaid` subscription ends now either way.
+`immediately: true`. An `unpaid` or `paused` subscription ends now either
+way.
 `immediately` also closes the customer's unfinished checkouts, so a late
 payment activates nothing (use it when the account is deleted).
 
@@ -312,6 +315,8 @@ one. It resumes on `resumesAt` (`runDue()`), or with `resume()`; without
 resumes.
 
 A scheduled pause is taken back by `resume()` and replaced by `cancel()`.
+When `changePlan()` starts a new period (other interval) it moves to that
+period's end, or is withdrawn if `resumesAt` is not after it (0.11).
 A paused subscription cannot change its plan (`INVALID_STATE` – resume
 first); `cancel()` ends it at once. Usage of the last period before the
 pause is charged with the first period after it.
@@ -449,8 +454,8 @@ subscription to `charge_automatically`. The oldest outstanding invoice
 card invoice it pays is not retried automatically (once per invoice, for
 `checkout.expiresInHours`).
 
-Errors: `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`; provider errors are thrown
-as is. Events follow with the webhook: `payment_method.updated`, and
+Errors: `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`, `BUSY` (a charge of the
+invoice just started); provider errors are thrown as is. Events follow with the webhook: `payment_method.updated`, and
 `invoice.paid` / `subscription.updated` when an invoice was paid.
 
 ### `payInvoice()`
@@ -469,7 +474,7 @@ A one-off online payment link for an `open` or `uncollectible` invoice
 | `CUSTOMER_NOT_FOUND` | Unknown customer |
 | `INVOICE_NOT_FOUND` | Not this customer's, or not open / written off |
 | `INVALID_STATE` | First invoice of an unfinished card checkout – complete the checkout instead |
-| `BUSY` | A charge of the saved payment method is still being processed |
+| `BUSY` | A charge of the saved payment method is running or being processed, or the invoice changed meanwhile |
 
 Events follow with the webhook: `invoice.paid`.
 
@@ -484,11 +489,13 @@ markInvoicePaid(params: { invoiceId: string; transactionId?: string | null }):
 
 Records a payment outside the provider (bank transfer, cash). Marks an
 `open` or `uncollectible` invoice paid and lifts `past_due` / `unpaid`
-like any payment. An invoice that is already paid or void is returned
-unchanged. `transactionId` is stored as `providerTransactionId`.
+like any payment. An invoice that is already paid is returned unchanged; a
+void one is refused (`INVALID_STATE`, 0.11 – before it was returned as if
+nothing was wrong). An online payment page of the invoice is closed at the
+provider. `transactionId` is stored as `providerTransactionId`.
 
-Errors: `INVOICE_NOT_FOUND`, `INVALID_STATE` (first invoice of an unfinished
-card checkout). Events: `invoice.paid`, `subscription.updated` when the
+Errors: `INVOICE_NOT_FOUND`, `INVALID_STATE` (void, or first invoice of an
+unfinished card checkout). Events: `invoice.paid`, `subscription.updated` when the
 subscription recovered.
 
 ### `voidInvoice()`
@@ -503,6 +510,10 @@ invoice in these statuses. Event: `subscription.updated` when the
 subscription recovered.
 
 ### `refundInvoice()`
+
+Refunds and chargebacks made at the provider (its dashboard) are recorded
+by the webhook since 0.11, if the provider reports them
+(`payment.refunded`); you do not need to repeat them here.
 
 ```ts
 refundInvoice(params: {
@@ -607,7 +618,7 @@ events. Never throws:
 | Status | Body | When |
 |---|---|---|
 | 200 | `{ "received": true, "events": 2 }` | Processed, or nothing relevant |
-| 400 | `{ "error": "WEBHOOK_INVALID" }` | Forged, or the paid amount does not match the invoice |
+| 400 | `{ "error": "WEBHOOK_INVALID" }` | Forged or unreadable |
 | 429 | `{ "error": "RATE_LIMITED" }` + `Retry-After` | `beforeVerify` refused |
 | 500 | `{ "error": "Webhook processing failed" }` | Anything else – the provider retries |
 
@@ -628,10 +639,10 @@ applyProviderEvent(event: ProviderEvent): Promise<void>
 ```
 
 Applies one provider-neutral event (`payment_method.saved`,
-`payment.succeeded`, `payment.failed`) without verification – for tests and
-for webhooks you verified yourself. Unknown references are ignored. Throws
-`WEBHOOK_INVALID` when a payment does not match the invoice's amount or
-currency. Events: see [events](events.md).
+`payment.succeeded`, `payment.failed`, `payment.refunded`) without
+verification – for tests and for webhooks you verified yourself. Unknown
+references are ignored. A payment that settles no invoice emits
+`payment.unexpected`. Events: see [events](events.md).
 
 ## Jobs
 
@@ -742,7 +753,7 @@ The message does not contain the link, so you can show it to customers.
 | [`INVOICE_NOT_FOUND`](https://agentkit.ch/errors#subkit-INVOICE_NOT_FOUND) | `payInvoice`, `markInvoicePaid`, `refundInvoice` |
 | [`REFUND_TOO_HIGH`](https://agentkit.ch/errors#subkit-REFUND_TOO_HIGH) | `refundInvoice` |
 | [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe`, `resume` |
-| [`WEBHOOK_INVALID`](https://agentkit.ch/errors#subkit-WEBHOOK_INVALID) | `applyProviderEvent`, providers' `parseWebhook` |
+| [`WEBHOOK_INVALID`](https://agentkit.ch/errors#subkit-WEBHOOK_INVALID) | Providers' `parseWebhook` |
 | [`RATE_LIMITED`](https://agentkit.ch/errors#subkit-RATE_LIMITED) | Webhook verification refused by `beforeVerify` |
 | [`COUPON_NOT_FOUND`](https://agentkit.ch/errors#subkit-COUPON_NOT_FOUND) | `subscribe`, `createPromotionCode` |
 | [`PROMOTION_CODE_INVALID`](https://agentkit.ch/errors#subkit-PROMOTION_CODE_INVALID) | `subscribe`, `previewPromotionCode`, `createPromotionCode`, `deactivatePromotionCode` |
@@ -759,7 +770,7 @@ Also exported: the domain types (`Plan`, `PlanPrice`, `Coupon`,
 `Address`, `PaymentMethod`, `Subscription`, `SubscriptionStatus`,
 `Invoice`, `InvoiceLine`, `InvoiceStatus`, `InvoiceReason`, `Checkout`,
 `CheckoutPurpose`, `CollectionMethod`, `BillingInterval`, `Entitlements`,
-`SubscriptionEvent`, `ModelMap`, `ModelName`), the option and result types
+`SubscriptionEvent`, `UnexpectedPaymentReason`, `ModelMap`, `ModelName`), the option and result types
 (`SubscriptionsOptions`, `Subscriptions`, `TaxConfig`, `Logger`,
 `LineContext`, `UsageContext`, `UsageCharge`, `RedirectUrls`, `SubscribeResult`, `ChangePlanResult`,
 `PromotionPreview`,

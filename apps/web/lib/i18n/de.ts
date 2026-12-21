@@ -598,8 +598,8 @@ export const de: Dict = {
       },
       'subkit.INVALID_STATE': {
         cause:
-          'Im aktuellen Zustand nicht möglich: Der Checkout des Abos ist nicht abgeschlossen, oder eine offene Rechnung muss vor dem Planwechsel beglichen werden.',
-        fix: 'Checkout abschliessen oder abbrechen, oder die offene Rechnung bezahlen, dann nochmals versuchen.',
+          'Im aktuellen Zustand nicht möglich: Der Checkout des Abos ist nicht abgeschlossen, eine offene Rechnung muss vor dem Planwechsel beglichen werden, das Abo ist pausiert, oder die Rechnung ist storniert.',
+        fix: 'Checkout abschliessen oder abbrechen, die offene Rechnung bezahlen oder das Abo fortsetzen, dann nochmals versuchen.',
       },
       'subkit.PAYMENT_METHOD_REQUIRED': {
         cause:

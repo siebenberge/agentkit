@@ -167,6 +167,12 @@ export function BillingPortal(props: BillingPortalProps) {
     (plan) => plan.id === (subscription?.planId ?? data.entitlements.planId),
   );
   const overdue = data.invoices.find((invoice) => invoice.overdue);
+  // fewer seats of the same plan are scheduled with its id, too
+  const switchesPlan =
+    subscription !== null &&
+    (subscription.scheduledPlanId !== subscription.planId ||
+      (subscription.scheduledInterval ?? subscription.interval) !==
+        subscription.interval);
 
   const closeCheckout = () => {
     setCheckoutState(null);
@@ -298,23 +304,41 @@ export function BillingPortal(props: BillingPortalProps) {
               subscription,
               m,
               locale,
-              gross,
+              (amount) => gross(amount, currentPlan?.taxRateBps),
             )}
+          </p>
+        ) : null}
+        {subscription && subscription.quantity > 1 ? (
+          <p className="sb-muted">
+            {interpolate(t.current.quantity, {
+              quantity: formatNumber(subscription.quantity, locale),
+            })}
           </p>
         ) : null}
         {subscription?.scheduledPlanId ? (
           <p className="sb-muted">
-            {interpolate(t.current.scheduledChange, {
-              plan:
-                data.plans.find(
-                  (plan) => plan.id === subscription.scheduledPlanId,
-                )?.name ?? subscription.scheduledPlanId,
-              interval:
-                t.interval[
-                  subscription.scheduledInterval ?? subscription.interval
-                ],
-              date: date(subscription.currentPeriodEnd),
-            })}{' '}
+            {switchesPlan
+              ? `${interpolate(t.current.scheduledChange, {
+                  plan:
+                    data.plans.find(
+                      (plan) => plan.id === subscription.scheduledPlanId,
+                    )?.name ?? subscription.scheduledPlanId,
+                  interval:
+                    t.interval[
+                      subscription.scheduledInterval ?? subscription.interval
+                    ],
+                  date: date(subscription.currentPeriodEnd),
+                })} `
+              : null}
+            {subscription.scheduledQuantity !== null
+              ? `${interpolate(t.current.scheduledQuantity, {
+                  quantity: formatNumber(
+                    subscription.scheduledQuantity,
+                    locale,
+                  ),
+                  date: date(subscription.currentPeriodEnd),
+                })} `
+              : null}
             <button
               type="button"
               className="sb-button sb-button-ghost sb-button-small"
@@ -335,7 +359,7 @@ export function BillingPortal(props: BillingPortalProps) {
             </button>
           </p>
         ) : null}
-        {subscription && subscription.status !== 'unpaid' ? (
+        {subscription ? (
           <div className="sb-actions">
             {subscription.status === 'paused' || subscription.pauseAt ? (
               <button
@@ -353,8 +377,8 @@ export function BillingPortal(props: BillingPortalProps) {
                   : t.actions.keepRunning}
               </button>
             ) : null}
-            {subscription.status ===
-            'paused' ? null : subscription.cancelAtPeriodEnd ? (
+            {subscription.cancelAtPeriodEnd &&
+            subscription.status !== 'unpaid' ? (
               <button
                 type="button"
                 className="sb-button"
@@ -415,6 +439,10 @@ export function BillingPortal(props: BillingPortalProps) {
             })}
           </div>
         </div>
+
+        {subscription?.status === 'paused' ? (
+          <p className="sb-muted">{t.plans.pausedHint}</p>
+        ) : null}
 
         <div className="sb-plans">
           {data.plans.map((plan) => {
@@ -507,7 +535,11 @@ export function BillingPortal(props: BillingPortalProps) {
                       !current && 'sb-button-primary',
                     )}
                     disabled={
-                      current || busy || data.collectionMethods.length === 0
+                      current ||
+                      busy ||
+                      // the engine changes the plan of a running one only
+                      subscription?.status === 'paused' ||
+                      data.collectionMethods.length === 0
                     }
                     onClick={() => setPendingPlan(plan)}
                   >
@@ -727,9 +759,14 @@ export function BillingPortal(props: BillingPortalProps) {
       {confirmCancel && subscription ? (
         <Dialog
           title={t.cancelDialog.title}
-          description={interpolate(t.cancelDialog.description, {
-            date: date(subscription.currentPeriodEnd),
-          })}
+          description={
+            // nothing paid is left of a paused or locked one: it ends now
+            subscription.status === 'paused' || subscription.status === 'unpaid'
+              ? t.cancelDialog.descriptionNow
+              : interpolate(t.cancelDialog.description, {
+                  date: date(subscription.currentPeriodEnd),
+                })
+          }
           onClose={() => setConfirmCancel(false)}
           footer={
             <>

@@ -46,7 +46,9 @@ database table and component – is in `docs/` of the package (also in
   codes bound to an email), usage-based charges per period (`usage` option, e.g.
   orders over the included volume), card or invoice billing, dunning (optional
   reminder fees, `dunning.reminderFees`), refunds
-  of paid invoices (through zahls.ch, or recorded for a bank transfer), entitlements (`hasFeature`, `getLimit`),
+  of paid invoices (through zahls.ch, or recorded for a bank transfer; ones made in the provider's
+  dashboard and chargebacks are recorded too), an event and email for payments that settle no
+  invoice (`payment.unexpected`), entitlements (`hasFeature`, `getLimit`),
   lifecycle emails, printable invoices, Swiss QR-bill, bank reconciliation
   (camt.053 / camt.054), React `<BillingPortal />`.
 - shopkit (`@agentkit.ch/shopkit`, preview): products and variants (physical,
