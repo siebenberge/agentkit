@@ -3124,14 +3124,18 @@ describe('usage', () => {
 });
 
 describe('refunds', () => {
-  function withRefunds(fail = false) {
+  function withRefunds(fail: boolean | 'unknown' = false) {
     const refunds: Parameters<NonNullable<PaymentProvider['refund']>>[0][] = [];
     const ctx = setup();
 
     ctx.provider.refund = (params) => {
       refunds.push(params);
       return fail
-        ? Promise.reject(new Error('HTTP 500'))
+        ? Promise.reject(
+            Object.assign(new Error('HTTP 502'), {
+              outcomeUnknown: fail === 'unknown',
+            }),
+          )
         : Promise.resolve({ refundId: `rf_${refunds.length}` });
     };
 
@@ -3209,7 +3213,11 @@ describe('refunds', () => {
       code: 'INVALID_STATE',
     });
 
-    await ctx.subs.markInvoicePaid({ invoiceId, transactionId: 'bank:1' });
+    // the app's own reference of the booking: never sent to the provider
+    await ctx.subs.markInvoicePaid({
+      invoiceId,
+      transactionId: 'BANK-2026-117',
+    });
     await expect(
       ctx.subs.refundInvoice({ invoiceId, amount: 1200 }),
     ).rejects.toMatchObject({ code: 'REFUND_TOO_HIGH' });
@@ -3247,6 +3255,27 @@ describe('refunds', () => {
     expect(refund).toMatchObject({ method: 'manual', amount: 1000 });
   });
 
+  it('keeps the record when the refund may have gone through', async () => {
+    const { ctx, refunds } = withRefunds('unknown');
+
+    await subscribeWithCard(ctx);
+    const invoice = ctx.database.tables.invoice[0]!;
+
+    await expect(
+      ctx.subs.refundInvoice({ invoiceId: invoice.id }),
+    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    expect(ctx.database.tables.invoice[0]).toMatchObject({
+      refundedTotal: 1000,
+      refunds: [expect.objectContaining({ providerRefundId: null })],
+    });
+
+    // trying again cannot pay it back twice
+    await expect(
+      ctx.subs.refundInvoice({ invoiceId: invoice.id }),
+    ).rejects.toMatchObject({ code: 'REFUND_TOO_HIGH' });
+    expect(refunds).toHaveLength(1);
+  });
+
   it('refunds an invoice stored before 0.6 (no refund fields)', async () => {
     const { ctx } = withRefunds();
 
@@ -3258,12 +3287,14 @@ describe('refunds', () => {
 
     delete row.refundedTotal;
     delete row.refunds;
+    delete row.paidVia;
 
-    const { invoice } = await ctx.subs.refundInvoice({
+    const { invoice, refund } = await ctx.subs.refundInvoice({
       invoiceId: row.id as string,
       amount: 100,
     });
 
+    expect(refund.method).toBe('provider');
     expect(invoice).toMatchObject({ refundedTotal: 100 });
     expect(invoice.refunds).toHaveLength(1);
   });
@@ -3548,6 +3579,68 @@ describe('pausing', () => {
     expect(await ctx.subs.hasFeature('acc_1', 'newsletter')).toBe(true);
   });
 
+  it('stays paused while an invoice is overdue', async () => {
+    const ctx = setup();
+
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+
+    if (result.type !== 'subscribed') throw new Error('expected subscribed');
+
+    await ctx.subs.pause({
+      externalId: 'acc_1',
+      resumesAt: new Date('2026-04-15T08:00:00.000Z'),
+    });
+    ctx.advance(29);
+    await ctx.subs.runDue();
+    ctx.advance(60);
+    await ctx.subs.runDue();
+
+    // the first invoice is still unpaid: no resume, by hand or by date
+    expect(ctx.database.tables.subscription[0]!.status).toBe('paused');
+    await expect(
+      ctx.subs.resume({ externalId: 'acc_1' }),
+    ).rejects.toMatchObject({ code: 'OVERDUE_INVOICE' });
+    expect(cycles(ctx)).toHaveLength(0);
+
+    await ctx.subs.markInvoicePaid({ invoiceId: result.invoice!.id });
+    await ctx.subs.runDue();
+
+    expect(ctx.database.tables.subscription[0]!.status).toBe('active');
+    expect(cycles(ctx)).toHaveLength(1);
+  });
+
+  it('ends a paused subscription whose plan is gone when it resumes', async () => {
+    const ctx = setup();
+
+    await subscribed(ctx);
+    await ctx.subs.pause({ externalId: 'acc_1' });
+    ctx.advance(29);
+    await ctx.subs.runDue();
+
+    const later = createSubscriptions({
+      database: ctx.database,
+      provider: ctx.provider,
+      plans: plans.filter((plan) => plan.id !== 'basic'),
+      defaultPlanId: 'free',
+      tax: { rateBps: 810 },
+      now: () => new Date(ctx.clock.now),
+    });
+    const ended = await later.resume({ externalId: 'acc_1' });
+
+    expect(ended.status).toBe('canceled');
+  });
+
   it('ends a paused subscription at once when it is canceled', async () => {
     const ctx = setup();
 
@@ -3735,6 +3828,56 @@ describe('reminder fees', () => {
     expect((await ctx.subs.getOverview('acc_1')).subscription?.status).toBe(
       'active',
     );
+  });
+
+  it('keeps the issued VAT and makes a new payment link for the new total', async () => {
+    const ctx = setup({ dunning: { reminderFees: [500] } });
+
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+    const invoiceId =
+      result.type === 'subscribed' ? result.invoice!.id : 'missing';
+
+    await ctx.subs.payInvoice({ externalId: 'acc_1', invoiceId, urls });
+    expect(ctx.hosted.at(-1)?.amount).toBe(1000);
+
+    // the VAT rate changes after the invoice was issued
+    const later = createSubscriptions({
+      database: ctx.database,
+      provider: ctx.provider,
+      plans,
+      defaultPlanId: 'free',
+      tax: { rateBps: 260, inclusive: false },
+      dunning: { reminderFees: [500] },
+      now: () => new Date(ctx.clock.now),
+    });
+
+    ctx.advance(31);
+    await later.runDue();
+
+    const stored = ctx.database.tables.invoice.find(
+      (invoice) => invoice.id === invoiceId,
+    )!;
+
+    expect(stored).toMatchObject({
+      subtotal: 1425,
+      tax: 75,
+      total: 1500,
+      paymentUrl: null,
+    });
+
+    await later.payInvoice({ externalId: 'acc_1', invoiceId, urls });
+    expect(ctx.hosted.at(-1)?.amount).toBe(1500);
   });
 
   it('refuses a fee that is not a whole number', () => {

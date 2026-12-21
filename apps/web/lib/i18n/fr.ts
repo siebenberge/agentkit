@@ -347,7 +347,7 @@ export const fr: Dict = {
           },
           {
             title: 'Rappels et nouvelles tentatives',
-            text: 'Délais de paiement, nouvelles tentatives automatiques et e-mails de rappel. Les niveaux de rappel avec frais suivent prochainement.',
+            text: 'Délais de paiement, nouvelles tentatives automatiques et e-mails de rappel, avec frais de rappel si vous le souhaitez.',
           },
           {
             title: 'Droits d’accès et limites',

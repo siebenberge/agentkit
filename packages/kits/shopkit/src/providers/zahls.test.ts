@@ -328,6 +328,10 @@ describe('zahlsProvider (shop)', () => {
         status: 400,
         body: { status: 'error', message: 'Amount too high' },
       },
+      'POST /v1.0/Transaction/79/refund/': {
+        status: 502,
+        body: { status: 'error', message: 'Bad gateway' },
+      },
     });
     const provider = zahlsProvider({
       instance: 'acme',
@@ -353,5 +357,23 @@ describe('zahlsProvider (shop)', () => {
         reason: null,
       }),
     ).rejects.toThrow('Amount too high');
+    await expect(
+      provider.refund!({
+        transactionId: '78',
+        amount: 99_999,
+        currency: 'CHF',
+        reason: null,
+      }),
+    ).rejects.toMatchObject({ outcomeUnknown: false });
+
+    // a 5xx may come after zahls paid it back
+    await expect(
+      provider.refund!({
+        transactionId: '79',
+        amount: 1_500,
+        currency: 'CHF',
+        reason: null,
+      }),
+    ).rejects.toMatchObject({ outcomeUnknown: true });
   });
 });

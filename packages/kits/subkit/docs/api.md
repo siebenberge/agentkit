@@ -287,9 +287,12 @@ resume(params: { externalId: string }): Promise<Subscription>
 Withdraws a cancellation or a scheduled pause at the period end. A
 `paused` subscription resumes now: a new period starts today (the billing
 date moves to today) and is invoiced like a renewal – a card invoice is
-charged by the next `runDue()`. Without any of these it returns the
-subscription unchanged. Errors: `CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`,
-`BUSY`. Events: `subscription.updated`; when a pause ends
+charged by the next `runDue()`. While an invoice of the customer is
+overdue it stays paused (`OVERDUE_INVOICE`; `runDue()` resumes it on
+`resumesAt` only once it is paid). When its plan or price is no longer in
+`plans`, it ends instead and the `canceled` subscription is returned.
+Without any of these it returns the subscription unchanged. Errors:
+`CUSTOMER_NOT_FOUND`, `NO_SUBSCRIPTION`, `OVERDUE_INVOICE`, `BUSY`. Events: `subscription.updated`; when a pause ends
 `subscription.resumed` and `invoice.created`.
 
 ### `pause()`
@@ -511,11 +514,12 @@ refundInvoice(params: {
 ```
 
 Pays (part of) a `paid` invoice back – the credit note to it. When the
-invoice was paid through the provider (`providerTransactionId` set and not
-`bank:<id>`) and the provider has `refund()`, the money goes back through
-it (`method: 'provider'`, `providerRefundId`). Otherwise – a bank payment,
-`markInvoicePaid()`, a provider without `refund()` or `manual: true` – the
-refund is only recorded (`method: 'manual'`) and you pay it back yourself.
+invoice was paid through the provider (`paidVia: 'provider'`) and the
+provider has `refund()`, the money goes back through it
+(`method: 'provider'`, `providerRefundId`). Otherwise – a bank payment,
+`markInvoicePaid()` (also with a `transactionId`), a provider without
+`refund()` or `manual: true` – the refund is only recorded
+(`method: 'manual'`) and you pay it back yourself.
 
 The invoice stays `paid`; `refundedTotal` and `refunds` say what went back.
 Each refund carries its VAT share (`tax`) at the invoice's rate; the
@@ -525,7 +529,11 @@ more than `total` (compare-and-set on `refundedTotal`). The subscription is
 not touched: cancel it separately (`cancel()`).
 
 When the provider refuses, the record is taken back and
-`PROVIDER_UNAVAILABLE` is thrown – nothing was paid back.
+`PROVIDER_UNAVAILABLE` is thrown – nothing was paid back. When the refund
+may have gone through (timeout, 5xx – the provider's error says
+`outcomeUnknown`), it stays recorded without a `providerRefundId` and
+`PROVIDER_UNAVAILABLE` is thrown: check in the provider's dashboard and pay
+it back by hand if it did not go through – never refund it again.
 
 Errors: `INVOICE_NOT_FOUND`, `INVALID_STATE` (not paid, or `amount` not a
 positive whole number), `REFUND_TOO_HIGH`, `PROVIDER_UNAVAILABLE`, `BUSY`.
@@ -733,7 +741,7 @@ The message does not contain the link, so you can show it to customers.
 | [`BUSY`](https://agentkit.ch/errors#subkit-BUSY) | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `payInvoice`, `refundInvoice` |
 | [`INVOICE_NOT_FOUND`](https://agentkit.ch/errors#subkit-INVOICE_NOT_FOUND) | `payInvoice`, `markInvoicePaid`, `refundInvoice` |
 | [`REFUND_TOO_HIGH`](https://agentkit.ch/errors#subkit-REFUND_TOO_HIGH) | `refundInvoice` |
-| [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe` |
+| [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe`, `resume` |
 | [`WEBHOOK_INVALID`](https://agentkit.ch/errors#subkit-WEBHOOK_INVALID) | `applyProviderEvent`, providers' `parseWebhook` |
 | [`RATE_LIMITED`](https://agentkit.ch/errors#subkit-RATE_LIMITED) | Webhook verification refused by `beforeVerify` |
 | [`COUPON_NOT_FOUND`](https://agentkit.ch/errors#subkit-COUPON_NOT_FOUND) | `subscribe`, `createPromotionCode` |

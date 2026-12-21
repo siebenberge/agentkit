@@ -340,7 +340,7 @@ export const de: Dict = {
           },
           {
             title: 'Erinnerungen & Wiederholungen',
-            text: 'Zahlungsfristen, automatische Wiederholungen und Erinnerungs-E-Mails. Mahnstufen mit Gebühren folgen als Nächstes.',
+            text: 'Zahlungsfristen, automatische Wiederholungen und Erinnerungs-E-Mails, auf Wunsch mit Mahngebühren.',
           },
           {
             title: 'Berechtigungen & Limiten',

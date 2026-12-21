@@ -334,7 +334,7 @@ export const en: Dict = {
           },
           {
             title: 'Reminders & retries',
-            text: 'Payment terms, automatic retries and reminder emails. Dunning levels with fees come next.',
+            text: 'Payment terms, automatic retries and reminder emails, with reminder fees if you want them.',
           },
           {
             title: 'Entitlements & limits',
