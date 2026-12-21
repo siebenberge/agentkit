@@ -78,7 +78,8 @@ export function renderReceiptHtml(options: RenderReceiptOptions): string {
       slipSvg = options.paymentSlip.render(
         {
           number: order.number,
-          amount: order.amountDue,
+          // reminder fees are owed on top
+          amount: order.amountDue + (order.reminderFee ?? 0),
           currency: order.currency,
         },
         order.billingAddress ?? order.shippingAddress,
@@ -191,8 +192,15 @@ ${vatColumn ? `<td class="num">${line.taxRateBps === 0 ? '–' : `${percent(line
         'muted',
       ),
     ),
-    order.giftCardTotal > 0 && unpaid
-      ? row(e(t.amountDue), money(order.amountDue), 'total')
+    unpaid && (order.reminderFee ?? 0) > 0
+      ? row(e(t.reminderFee), money(order.reminderFee), 'muted')
+      : '',
+    (order.giftCardTotal > 0 || (order.reminderFee ?? 0) > 0) && unpaid
+      ? row(
+          e(t.amountDue),
+          money(order.amountDue + (order.reminderFee ?? 0)),
+          'total',
+        )
       : '',
     order.refundedTotal > 0
       ? row(e(t.refunded), `– ${money(order.refundedTotal)}`, 'muted')

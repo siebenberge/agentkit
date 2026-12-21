@@ -94,6 +94,12 @@ export type ShopOptions = {
     /** Reminders after the due date (default [10, 20] days). */
     reminderDays?: number[];
     /**
+     * Fee per reminder in minor units, without VAT: `[0, 2000]` = first
+     * reminder free, CHF 20.00 with the second. Owed on top of the order
+     * by bank transfer (QR-bill). Default none.
+     */
+    reminderFees?: number[];
+    /**
      * Who may buy on invoice (e.g. signed-in customers up to CHF 500).
      * Default: everyone.
      */
@@ -408,6 +414,11 @@ const CAS_ATTEMPTS = 10;
 
 type Pending = ShopEvent[];
 
+/** Reminder fees of an order; `0` for rows written before 0.9. */
+function owedFee(order: Order) {
+  return order.reminderFee ?? 0;
+}
+
 export function createShop(options: ShopOptions) {
   const db = options.database;
   const provider = options.provider ?? null;
@@ -421,6 +432,15 @@ export function createShop(options: ShopOptions) {
   const generateId = options.generateId ?? (() => crypto.randomUUID());
   const dueDays = options.invoice?.dueDays ?? 30;
   const reminderDays = options.invoice?.reminderDays ?? [10, 20];
+  const reminderFees = options.invoice?.reminderFees ?? [];
+
+  for (const fee of reminderFees) {
+    if (!Number.isSafeInteger(fee) || fee < 0) {
+      throw new Error(
+        'invoice.reminderFees: every fee is a whole number ≥ 0 (minor units)',
+      );
+    }
+  }
   const checkoutHours = options.checkout?.expiresInHours ?? 24;
   const cartDays = options.cart?.expiresInDays ?? 30;
   const maxQuantity = options.cart?.maxQuantity ?? 99;
@@ -2193,6 +2213,7 @@ export function createShop(options: ShopOptions) {
           : new Date(date.getTime() + checkoutHours * HOUR),
         dueAt,
         remindersSent: 0,
+        reminderFee: 0,
         nextReminderAt:
           dueAt && firstReminder !== undefined
             ? new Date(dueAt.getTime() + firstReminder * DAY)
@@ -3301,11 +3322,14 @@ export function createShop(options: ShopOptions) {
         continue;
       }
 
-      if (payment.amount < order.amountDue) {
+      // reminder fees are owed on top of the order
+      const owed = order.amountDue + owedFee(order);
+
+      if (payment.amount < owed) {
         result.underpaid.push({
           payment,
           order,
-          missing: order.amountDue - payment.amount,
+          missing: owed - payment.amount,
         });
         continue;
       }
@@ -3325,7 +3349,7 @@ export function createShop(options: ShopOptions) {
         result.paid.push({
           payment,
           order: paid,
-          overpaidBy: payment.amount - order.amountDue,
+          overpaidBy: payment.amount - owed,
         });
         // a second payment of the same order in this file
         settled.unshift(paid);
@@ -4172,6 +4196,7 @@ export function createShop(options: ShopOptions) {
         ],
         {
           remindersSent: level,
+          reminderFee: owedFee(order) + (reminderFees[level - 1] ?? 0),
           nextReminderAt:
             nextDays !== undefined && order.dueAt
               ? new Date(order.dueAt.getTime() + nextDays * DAY)

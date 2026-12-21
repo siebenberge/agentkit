@@ -2331,3 +2331,70 @@ describe('pickup / delivery day', () => {
     expect(placed.order.fulfillmentWindow).toBe('06:00–11:00');
   });
 });
+
+describe('reminder fees', () => {
+  it('adds the fee of each reminder to what is owed by bank transfer', async () => {
+    const { shop, products, variant, readyCart, clock, events } = await setup({
+      invoice: { reminderFees: [0, 2_000] },
+    });
+    const cart = await readyCart([
+      { variantId: variant(products.book), quantity: 1 },
+    ]);
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'invoice',
+    });
+
+    clock.now = new Date(order.dueAt!.getTime() + 10 * DAY);
+    await shop.runDue();
+    expect((await shop.getOrder(order.id))!.reminderFee).toBe(0);
+
+    clock.now = new Date(order.dueAt!.getTime() + 20 * DAY);
+    await shop.runDue();
+
+    const reminded = (await shop.getOrder(order.id))!;
+    const second = events.filter(
+      (event) => event.type === 'order.payment_reminder',
+    )[1];
+
+    expect(reminded.reminderFee).toBe(2_000);
+    expect(second && 'order' in second && second.order.reminderFee).toBe(2_000);
+
+    const payment = (id: string, amount: number) => ({
+      id,
+      amount,
+      currency: reminded.currency,
+      reference: null,
+      message: `Bestellung ${reminded.number}`,
+      bookedAt: null,
+      valueDate: null,
+      debtorName: null,
+      debtorIban: null,
+      accountIban: null,
+    });
+    const reference = () => 'none';
+
+    // the order amount alone: the fee is missing
+    const short = await shop.reconcileBankPayments({
+      payments: [payment('P1', reminded.amountDue)],
+      reference,
+    });
+
+    expect(short.underpaid).toEqual([
+      expect.objectContaining({ missing: 2_000 }),
+    ]);
+
+    const full = await shop.reconcileBankPayments({
+      payments: [payment('P2', reminded.amountDue + 2_000)],
+      reference,
+    });
+
+    expect(full.paid).toEqual([expect.objectContaining({ overpaidBy: 0 })]);
+  });
+
+  it('refuses a fee that is not a whole number', async () => {
+    await expect(setup({ invoice: { reminderFees: [-1] } })).rejects.toThrow(
+      /reminderFees/,
+    );
+  });
+});

@@ -33,7 +33,7 @@ Amounts are integers in Rappen (`900` = CHF 9.00), VAT rates basis points
 | `roundToFiveRappen` | `boolean` | `false` | Round totals to 5 Rappen |
 | `shipping` | `{ rates: ShippingRate[] }` | `{ rates: [] }` | Shipping and pickup options |
 | `paymentMethods` | `('online' \| 'invoice')[]` | `['online', 'invoice']` | Offered payment methods |
-| `invoice` | `{ dueDays?, reminderDays?, allow? }` | 30 days, `[10, 20]`, everyone | Invoice payment |
+| `invoice` | `{ dueDays?, reminderDays?, reminderFees?, allow? }` | 30 days, `[10, 20]`, none, everyone | Invoice payment |
 | `checkout` | `{ expiresInHours? }` | `24` | Unpaid online orders release their stock |
 | `cart` | `{ expiresInDays?, maxQuantity?, maxItems? }` | `30`, `99`, `100` | Cart limits and expiry |
 | `lowStockThreshold` | `number` | `3` | When `stock.low` fires |
@@ -218,6 +218,15 @@ placed + `dueDays` days.
 `number[]`, default `[10, 20]`. Days after the due date on which
 `runDue()` sends a reminder (`order.payment_reminder` with `level` 1, 2 …).
 `[]` sends none. See [reminders](orders.md#payment-reminders).
+
+### invoice.reminderFees
+
+`number[]`, default `[]`. Fee per reminder level in minor units, without
+VAT: `[0, 2000]` = first reminder free, CHF 20.00 with the second. Added to
+`order.reminderFee` and owed on top of `amountDue` by bank transfer: the
+reminder email, the invoice and its QR-bill show the new amount, and
+`reconcileBankPayments()` reports a payment without the fee as
+`underpaid`. An online payment of the order covers `amountDue` only.
 
 ### invoice.allow
 

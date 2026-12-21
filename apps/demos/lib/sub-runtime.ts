@@ -193,6 +193,7 @@ async function create(page: string) {
       invoiceGraceDays: num(config['dunning.invoiceGraceDays']!, 14),
       finalAction:
         config['dunning.finalAction'] === 'cancel' ? 'cancel' : 'unpaid',
+      reminderFees: [0, Math.round(num(config['dunning.reminderFee']!, 0))],
     },
     trials: { reminderDays: num(config['trials.reminderDays']!, 3) },
     onEvent: async (event) => {

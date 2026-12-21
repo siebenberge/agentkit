@@ -355,6 +355,11 @@ export type Order = {
   /** Invoice orders: payment term. */
   dueAt: Date | null;
   remindersSent: number;
+  /**
+   * Reminder fees charged so far (`invoice.reminderFees`), owed on top of
+   * `amountDue` by bank transfer; `0` or missing before 0.9.
+   */
+  reminderFee: number;
   nextReminderAt: Date | null;
   paidAt: Date | null;
   canceledAt: Date | null;

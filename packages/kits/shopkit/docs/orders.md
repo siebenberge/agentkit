@@ -68,6 +68,7 @@ touch the order).
 | `paymentAttempts`, `paymentUrl` | Payment pages created, the latest URL |
 | `expiresAt` | Pending online orders: released after this time |
 | `dueAt`, `remindersSent`, `nextReminderAt` | Invoice orders |
+| `reminderFee` | Reminder fees owed on top of `amountDue` (`invoice.reminderFees`, 0.9) |
 | `paidAt`, `canceledAt`, `cancelReason`, `shippedAt`, `deliveredAt` | When it happened |
 | `carrier`, `trackingNumber`, `trackingUrl` | From `markShipped` |
 | `shippingAddress`, `billingAddress` | `null` shipping address for pickup |
@@ -277,6 +278,12 @@ reminder for each unpaid `confirmed` order whose `nextReminderAt` has passed:
 `remindersSent` + 1, `order.payment_reminder` with `level` (1, 2, …), and the
 next date from the next entry of `reminderDays`. After the last entry no
 more reminders follow. A payment clears `nextReminderAt`.
+
+With `invoice.reminderFees` each reminder adds the fee of its level to
+`order.reminderFee` (no VAT). It is owed on top of `amountDue` by bank
+transfer: the invoice lists it and its QR-bill asks for the sum, and
+`reconcileBankPayments()` needs the sum to mark the order paid. The fee is
+not refunded (`refundOrder()` pays back what was paid for the order).
 
 With the default `[10, 20]`: due 14.11.2026, reminders on 24.11.2026 and
 4.12.2026 (as soon as `runDue()` runs after that time).

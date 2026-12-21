@@ -49,6 +49,7 @@ export const SUB_DEFAULTS: DemoConfig = {
   'dunning.retryDays': [1, 3, 5].join(', '),
   'dunning.invoiceGraceDays': 14,
   'dunning.finalAction': 'unpaid',
+  'dunning.reminderFee': 0,
   collectionMethods: ['charge_automatically', 'send_invoice'],
   '--sb-primary': COLORS[0]!,
   '--sb-radius': '0.5rem',
@@ -208,6 +209,16 @@ export const SUB_SECTIONS: ConfigSection[] = [
           fr: 'Jours après l’échéance avant qu’une facture ouverte bloque le plan.',
           it: 'Giorni dopo la scadenza prima che una fattura aperta blocchi il piano.',
           en: 'Days after the due date until an open invoice locks the plan.',
+        },
+      },
+      {
+        key: 'dunning.reminderFee',
+        type: 'money',
+        hint: {
+          de: 'Mahngebühr mit der letzten Mahnung einer Rechnung (ohne MWST), 0 = keine.',
+          fr: 'Frais de rappel avec le dernier rappel d’une facture (sans TVA), 0 = aucun.',
+          it: 'Spese di sollecito con l’ultimo sollecito di una fattura (senza IVA), 0 = nessuna.',
+          en: 'Reminder fee with the final reminder of an invoice (no VAT), 0 = none.',
         },
       },
       {
@@ -654,6 +665,10 @@ export function subCode(c: DemoConfig): CodeLine[] {
     {
       key: 'dunning.finalAction',
       text: `    finalAction: '${String(c['dunning.finalAction'])}',`,
+    },
+    {
+      key: 'dunning.reminderFee',
+      text: `    reminderFees: [0, ${num(c['dunning.reminderFee']!, 0)}],`,
     },
     { text: '  },' },
     {

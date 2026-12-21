@@ -139,6 +139,14 @@ export type SubscriptionsOptions = {
     invoiceGraceDays?: number;
     /** What happens when dunning is exhausted (default `unpaid` = locked until paid). */
     finalAction?: 'unpaid' | 'cancel';
+    /**
+     * Fees added to an overdue `send_invoice` invoice per reminder, in minor
+     * units without VAT: `[0, 2000]` = first reminder free, CHF 20.00 with
+     * the final one. Default none.
+     */
+    reminderFees?: number[];
+    /** Text of the fee line (default `Reminder fee (level 2)`). */
+    reminderFeeText?: (level: number) => string;
   };
   trials?: {
     /**
@@ -378,6 +386,18 @@ export function createSubscriptions(options: SubscriptionsOptions) {
   const checkoutHours = options.checkout?.expiresInHours ?? 24;
   const verificationAmount = options.checkout?.verificationAmount ?? 100;
   const trialReminderDays = options.trials?.reminderDays ?? 3;
+  const reminderFees = options.dunning?.reminderFees ?? [];
+  const reminderFeeText =
+    options.dunning?.reminderFeeText ??
+    ((level: number) => `Reminder fee (level ${level})`);
+
+  for (const fee of reminderFees) {
+    if (!Number.isSafeInteger(fee) || fee < 0) {
+      throw new Error(
+        'dunning.reminderFees: every fee is a whole number ≥ 0 (minor units)',
+      );
+    }
+  }
   const logger: Logger = options.logger ?? {
     info: () => undefined,
     error: (obj, msg) => console.error(msg, obj),
@@ -566,27 +586,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
   ) {
     const date = now();
     const id = reserved?.id ?? generateId();
-    // each line at its plan's (or usage charge's) rate; stored on the line
-    // only when it differs from the default rate
-    const defaultRate = options.tax?.rateBps ?? 0;
-    const lines = params.lines.map((line) => {
-      const rateBps =
-        line.taxRateBps ??
-        (line.planId ? plansById.get(line.planId)?.taxRateBps : undefined) ??
-        defaultRate;
-
-      return rateBps === defaultRate || !options.tax
-        ? line
-        : { ...line, taxRateBps: rateBps };
-    });
-    const totals = computeInvoiceTotals(
-      lines.map((line) => ({
-        amount: line.amount,
-        rateBps: options.tax ? (line.taxRateBps ?? defaultRate) : 0,
-      })),
-      params.currency,
-      options.tax,
-    );
+    const { lines, totals } = invoiceTotals(params.lines, params.currency);
     const dueAt =
       params.collectionMethod === 'send_invoice'
         ? endOfZurichDay(date, dueDays)
@@ -622,6 +622,34 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       createdAt: date,
       updatedAt: date,
     });
+  }
+
+  /**
+   * Each line at its plan's (or usage charge's / fee's) rate – stored on the
+   * line only when it differs from the default rate – and the totals.
+   */
+  function invoiceTotals(input: InvoiceLine[], currency: string) {
+    const defaultRate = options.tax?.rateBps ?? 0;
+    const lines = input.map((line) => {
+      const rateBps =
+        line.taxRateBps ??
+        (line.planId ? plansById.get(line.planId)?.taxRateBps : undefined) ??
+        defaultRate;
+
+      return rateBps === defaultRate || !options.tax
+        ? line
+        : { ...line, taxRateBps: rateBps };
+    });
+    const totals = computeInvoiceTotals(
+      lines.map((line) => ({
+        amount: line.amount,
+        rateBps: options.tax ? (line.taxRateBps ?? defaultRate) : 0,
+      })),
+      currency,
+      options.tax,
+    );
+
+    return { lines, totals };
   }
 
   function subscriptionLine(
@@ -4397,6 +4425,23 @@ export function createSubscriptions(options: SubscriptionsOptions) {
   ) {
     const step = invoice.attemptCount + 1;
     const final = step >= 2;
+    // a reminder fee (no VAT: a fee is no supply) raises what is owed
+    const fee = reminderFees[step - 1] ?? 0;
+    const withFee =
+      fee > 0
+        ? invoiceTotals(
+            [
+              ...invoice.lines,
+              {
+                description: reminderFeeText(step),
+                amount: fee,
+                taxRateBps: 0,
+                reminderFee: true,
+              },
+            ],
+            invoice.currency,
+          )
+        : null;
 
     const claimed = await db.update(
       'invoice',
@@ -4407,6 +4452,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       ],
       {
         attemptCount: step,
+        ...(withFee ? { lines: withFee.lines, ...withFee.totals } : {}),
         nextAttemptAt: final
           ? null
           : endOfZurichDay(invoice.dueAt, invoiceGraceDays),

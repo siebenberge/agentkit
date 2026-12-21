@@ -284,6 +284,7 @@ Index: `ix_shop_gift_cards_order_id`.
 | `shipping`, `shipping_address`, `billing_address` | jsonb | yes |
 | `discount_code`, `fulfillment_date`, `fulfillment_window`, `note`, `payment_url`, `paid_via`, `provider_transaction_id`, `payment_reference`, `cancel_reason`, `carrier`, `tracking_number`, `tracking_url` | text | yes |
 | `items_subtotal`, `discount_total`, `shipping_total`, `tax_total`, `rounding`, `total`, `gift_card_total`, `amount_due`, `refunded_total`, `payment_attempts`, `reminders_sent` | integer | |
+| `reminder_fee` | integer, default 0 | Reminder fees owed on top of `amount_due` (0.9) |
 | `expires_at`, `due_at`, `next_reminder_at`, `paid_at`, `canceled_at`, `shipped_at`, `delivered_at` | timestamptz | yes |
 | `created_at`, `updated_at` | timestamptz | |
 
