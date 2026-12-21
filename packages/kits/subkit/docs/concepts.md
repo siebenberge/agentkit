@@ -327,7 +327,9 @@ paid plan for free.
    `finalAction: 'cancel'` (the invoice becomes `uncollectible`).
 
 A provider outage (`error`) is not the customer's fault: no attempt is
-counted, nobody is notified, the charge is retried an hour later. A
+counted, nobody is notified, the charge is retried an hour later – 6 hours
+when the provider did not answer (timeout, 5xx) and the charge may have gone
+through, so its webhook can mark the invoice paid first. A
 `pending` charge is checked with `getTransactionStatus` when its lease runs
 out (6 hours), unless the webhook settled it before.
 
