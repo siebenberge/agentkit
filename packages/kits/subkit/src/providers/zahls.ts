@@ -82,6 +82,7 @@ const FAILED = ['declined', 'error', 'cancelled', 'expired'];
  *   when the first invoice is paid in the same step). The `authorized`
  *   transaction id is the token.
  * - Charges: `POST /Transaction/{token}/` (merchant initiated).
+ * - Refunds: `POST /Transaction/{id}/refund/` with the amount.
  * - Webhooks (configure the webhook type "JSON" in zahls): the payload is
  *   only used for the transaction id – the transaction is re-fetched from the
  *   API, so forged requests cannot mark anything paid.
@@ -276,6 +277,31 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
       if (SUCCEEDED.includes(status)) return 'succeeded';
       if (PENDING.includes(status)) return 'pending';
       return 'failed';
+    },
+
+    async refund(params) {
+      // zahls (Payrexx) refunds in the currency of the transaction; a
+      // missing amount would refund all of it, so it is always sent
+      const { ok, response, data } = await call<{ id?: number | string }>(
+        'POST',
+        `/Transaction/${encodeURIComponent(params.transactionId)}/refund/`,
+        { amount: params.amount },
+      );
+
+      if (!ok) {
+        throw new Error(
+          `zahls: refund of transaction ${params.transactionId} failed (HTTP ${response.status}${data.message ? `, ${data.message}` : ''})`,
+        );
+      }
+
+      const refunded = data.data?.[0]?.id;
+
+      return {
+        refundId:
+          refunded === undefined || refunded === null
+            ? params.transactionId
+            : String(refunded),
+      };
     },
 
     async parseWebhook(request, context) {

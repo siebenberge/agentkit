@@ -15,6 +15,7 @@ interface PaymentProvider {
   createHostedPayment(params: CreateHostedPaymentParams): Promise<{ url: string; reference: string }>;
   chargeToken(params: ChargeTokenParams): Promise<ChargeResult>;
   getTransactionStatus?(transactionId: string): Promise<'succeeded' | 'pending' | 'failed'>;
+  refund?(params: RefundParams): Promise<{ refundId: string }>;
   parseWebhook(request: Request, context: WebhookContext): Promise<ProviderEvent[]>;
 }
 ```
@@ -25,6 +26,7 @@ interface PaymentProvider {
 | `createHostedPayment` | `subscribe`, `updatePaymentMethod`, `payInvoice` | Create a payment page; return its `url` and the provider's id of it (`reference`). Throw when that fails |
 | `chargeToken` | `runDue`, `changePlan` | Charge a saved token (merchant initiated); return a `ChargeResult` |
 | `getTransactionStatus` | `runDue` | Optional. Final state of a `pending` charge |
+| `refund` | – (shopkit's `refundOrder` when the same provider serves the shop) | Optional. Pays (part of) a payment back: `RefundParams` – `transactionId`, `amount`, `currency`, `reason`; returns `{ refundId }`. Throw when the provider refuses |
 | `parseWebhook` | `handleWebhook` | Verify the request and return provider-neutral events |
 
 Amounts are integers in minor units (Rappen). `referenceId` identifies the
@@ -162,6 +164,8 @@ const provider = zahlsProvider({
 - Status checks: `GET /Transaction/{id}/`. `confirmed` → `succeeded`;
   `waiting`, `processing`, `uncaptured`, `reserved` → `pending`; anything
   else (also unknown) → `failed`.
+- Refunds: `POST /Transaction/{id}/refund/` with the amount; returns the
+  id zahls gives the refund. Throws when zahls refuses or cannot be reached.
 - Webhooks: the payload is used only for the transaction id and the
   claimed reference. Unknown references are ignored without an API call;
   otherwise the transaction is fetched from the API and its reference must

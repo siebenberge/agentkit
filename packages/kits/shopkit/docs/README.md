@@ -45,6 +45,6 @@ Coding agents read the same pages through the docs MCP server –
 `node_modules/@agentkit.ch/shopkit/docs`.
 
 Next / planned (not built yet): Swiss Post live tariffs and international
-labels, refunds through the zahls.ch API, digital downloads, subscription
+labels, digital downloads, subscription
 products (through subkit), several currencies; `@agentkit.ch/core`, Prisma
 and Kysely adapters, a CLI, the docs in German.

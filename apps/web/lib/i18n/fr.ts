@@ -259,7 +259,7 @@ export const fr: Dict = {
       {
         title: 'core + CLI',
         when: 'ensuite',
-        text: 'Un noyau commun avec suite de tests des adaptateurs, une CLI pour le schéma et la route, la documentation aussi en allemand. Dans shopkit : tarifs en direct de La Poste et remboursements via zahls.ch.',
+        text: 'Un noyau commun avec suite de tests des adaptateurs, une CLI pour le schéma et la route, la documentation aussi en allemand. Dans shopkit : tarifs en direct de La Poste.',
       },
       {
         title: 'Relances et adaptateurs',
@@ -295,8 +295,14 @@ export const fr: Dict = {
       prompt:
         'Ajoutez des abonnements avec facture QR et TWINT à l’aide de @agentkit.ch/subkit. Lisez d’abord {url}/llms.txt.',
       proof: [
-        { value: '3', label: 'Moyens de paiement : TWINT, carte et facture QR' },
-        { value: '4', label: 'Langues pour le portail, les e-mails et les factures' },
+        {
+          value: '3',
+          label: 'Moyens de paiement : TWINT, carte et facture QR',
+        },
+        {
+          value: '4',
+          label: 'Langues pour le portail, les e-mails et les factures',
+        },
         { value: 'CHF 0', label: 'De frais par transaction pour nous' },
         { value: 'MIT', label: 'Open source sur GitHub, paquets sur npm' },
       ],
@@ -398,7 +404,8 @@ export const fr: Dict = {
     },
     shopkit: {
       meta: {
-        title: 'shopkit – boutique en ligne avec TWINT, facture QR et étiquettes de La Poste',
+        title:
+          'shopkit – boutique en ligne avec TWINT, facture QR et étiquettes de La Poste',
         description:
           'La boutique en ligne comme bibliothèque TypeScript : produits, panier et paiement par TWINT ou sur facture, TVA par produit, étiquettes de La Poste, bons cadeaux et commande via un agent IA. Gratuite et open source.',
       },
@@ -408,7 +415,10 @@ export const fr: Dict = {
         'Ajoutez une boutique avec TWINT et facture QR à l’aide de @agentkit.ch/shopkit. Lisez d’abord {url}/llms.txt.',
       proof: [
         { value: '3', label: 'Taux de TVA par produit : 8.1, 2.6 et 3.8 %' },
-        { value: '4', label: 'Langues pour la boutique, les e-mails et les quittances' },
+        {
+          value: '4',
+          label: 'Langues pour la boutique, les e-mails et les quittances',
+        },
         { value: 'CHF 0', label: 'De frais par commande pour nous' },
         { value: 'MIT', label: 'Open source sur GitHub, paquets sur npm' },
       ],
@@ -646,8 +656,7 @@ export const fr: Dict = {
         fix: 'Choisissez une formule et un intervalle couverts par le coupon (`planIds`, `intervals`), ou souscrivez sans code.',
       },
       'subkit.PROMOTION_CODE_EXISTS': {
-        cause:
-          '`createPromotionCode` avec un code qui existe déjà.',
+        cause: '`createPromotionCode` avec un code qui existe déjà.',
         fix: 'Choisissez un autre code, ou omettez `code` pour en générer un.',
       },
       'shopkit.PRODUCT_NOT_FOUND': {
@@ -845,10 +854,7 @@ export const fr: Dict = {
         ],
         ask: 'Deux fois le mélange maison et un détartrant, par la poste svp.',
         query: 'mélange maison, détartrant',
-        items: [
-          '2 × Mélange maison 500 g',
-          'Détartrant',
-        ],
+        items: ['2 × Mélange maison 500 g', 'Détartrant'],
         shipping: 'PostPac Priority',
         total: 'Total',
         confirm: 'Payer CHF 58.90 avec votre TWINT enregistré ?',
@@ -865,11 +871,7 @@ export const fr: Dict = {
           'Si HS-Soft est injoignable, shopkit renvoie la commande plus tard',
           'Statut et renvoi dans le back-office et via MCP',
         ],
-        articles: [
-          'Tresse 500 g',
-          'Pain paysan',
-          'Grittibänz',
-        ],
+        articles: ['Tresse 500 g', 'Pain paysan', 'Grittibänz'],
         from: 'dès le 1.11.',
         import: 'Articles → produits',
         imported: 'importé',

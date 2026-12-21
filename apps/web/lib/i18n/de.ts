@@ -258,7 +258,7 @@ export const de: Dict = {
       {
         title: 'core + CLI',
         when: 'als Nächstes',
-        text: 'Gemeinsamer Kern mit Adapter-Testsuite, CLI für Schema und Route, die Doku auch auf Deutsch. In shopkit: Live-Tarife der Post und Rückerstattungen über zahls.ch.',
+        text: 'Gemeinsamer Kern mit Adapter-Testsuite, CLI für Schema und Route, die Doku auch auf Deutsch. In shopkit: Live-Tarife der Post.',
       },
       {
         title: 'Mahnwesen & Adapter',
@@ -397,7 +397,8 @@ export const de: Dict = {
     },
     shopkit: {
       meta: {
-        title: 'shopkit – Online-Shop mit TWINT, QR-Rechnung und Etiketten der Post',
+        title:
+          'shopkit – Online-Shop mit TWINT, QR-Rechnung und Etiketten der Post',
         description:
           'Der Online-Shop als Library für TypeScript: Produkte, Warenkorb und Checkout mit TWINT oder auf Rechnung, MWST pro Produkt, Etiketten der Post, Gutscheine und Bestellen per KI-Agent. Kostenlos und Open Source.',
       },
@@ -646,8 +647,7 @@ export const de: Dict = {
         fix: 'Einen Plan und ein Intervall wählen, für die der Coupon gilt (`planIds`, `intervals`), oder ohne Code buchen.',
       },
       'subkit.PROMOTION_CODE_EXISTS': {
-        cause:
-          '`createPromotionCode` mit einem Code, den es schon gibt.',
+        cause: '`createPromotionCode` mit einem Code, den es schon gibt.',
         fix: 'Einen anderen Code wählen oder `code` weglassen, dann wird einer erzeugt.',
       },
       'shopkit.PRODUCT_NOT_FOUND': {
@@ -844,10 +844,7 @@ export const de: Dict = {
         ],
         ask: 'Zweimal die Hausmischung und einen Entkalker, bitte per Post.',
         query: 'hausmischung, entkalker',
-        items: [
-          '2 × Hausmischung 500 g',
-          'Entkalker',
-        ],
+        items: ['2 × Hausmischung 500 g', 'Entkalker'],
         shipping: 'PostPac Priority',
         total: 'Total',
         confirm: 'CHF 58.90 mit deinem gespeicherten TWINT bezahlen?',
@@ -864,11 +861,7 @@ export const de: Dict = {
           'Ist HS-Soft nicht erreichbar, sendet shopkit die Bestellung später nochmals',
           'Status und erneutes Senden im Backoffice und per MCP',
         ],
-        articles: [
-          'Zopf 500 g',
-          'Bauernbrot',
-          'Grittibänz',
-        ],
+        articles: ['Zopf 500 g', 'Bauernbrot', 'Grittibänz'],
         from: 'ab 1.11.',
         import: 'Artikel → Produkte',
         imported: 'importiert',

@@ -93,6 +93,15 @@ export type WebhookContext = {
   isKnownReference: (referenceId: string) => Promise<boolean>;
 };
 
+export type RefundParams = {
+  /** Transaction of the payment to pay back. */
+  transactionId: string;
+  /** Minor units: the whole payment or a part of it. */
+  amount: number;
+  currency: string;
+  reason: string | null;
+};
+
 export interface PaymentProvider {
   id: string;
 
@@ -108,6 +117,12 @@ export interface PaymentProvider {
   getTransactionStatus?(
     transactionId: string,
   ): Promise<'succeeded' | 'pending' | 'failed'>;
+
+  /**
+   * Pays (part of) a payment back. Returns the provider's id of the refund.
+   * Throw when the provider refuses or cannot be reached.
+   */
+  refund?(params: RefundParams): Promise<{ refundId: string }>;
 
   /**
    * Parses AND verifies an incoming webhook. Returns the events to apply
