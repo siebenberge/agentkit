@@ -4420,10 +4420,16 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
     if (result.status === 'error') {
       // the provider is down / misconfigured: not the customer's fault, so
-      // no attempt is counted and nobody is notified – retry in an hour
+      // no attempt is counted and nobody is notified – retry in an hour.
+      // Without an answer (timeout, 5xx) the charge may have gone through:
+      // its webhook gets the time of a lease first, so the invoice is not
+      // charged twice
       await db.update('invoice', stillClaimed, {
         attemptCount: invoice.attemptCount,
-        nextAttemptAt: addHours(now(), 1),
+        nextAttemptAt: addHours(
+          now(),
+          'notCharged' in result && result.notCharged ? 1 : CHARGE_LEASE_HOURS,
+        ),
         lastError: result.error,
         updatedAt: now(),
       });
