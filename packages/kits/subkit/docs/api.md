@@ -511,11 +511,12 @@ refundInvoice(params: {
 ```
 
 Pays (part of) a `paid` invoice back – the credit note to it. When the
-invoice was paid through the provider (`providerTransactionId` set and not
-`bank:<id>`) and the provider has `refund()`, the money goes back through
-it (`method: 'provider'`, `providerRefundId`). Otherwise – a bank payment,
-`markInvoicePaid()`, a provider without `refund()` or `manual: true` – the
-refund is only recorded (`method: 'manual'`) and you pay it back yourself.
+invoice was paid through the provider (`paidVia: 'provider'`) and the
+provider has `refund()`, the money goes back through it
+(`method: 'provider'`, `providerRefundId`). Otherwise – a bank payment,
+`markInvoicePaid()` (also with a `transactionId`), a provider without
+`refund()` or `manual: true` – the refund is only recorded
+(`method: 'manual'`) and you pay it back yourself.
 
 The invoice stays `paid`; `refundedTotal` and `refunds` say what went back.
 Each refund carries its VAT share (`tax`) at the invoice's rate; the
@@ -525,7 +526,11 @@ more than `total` (compare-and-set on `refundedTotal`). The subscription is
 not touched: cancel it separately (`cancel()`).
 
 When the provider refuses, the record is taken back and
-`PROVIDER_UNAVAILABLE` is thrown – nothing was paid back.
+`PROVIDER_UNAVAILABLE` is thrown – nothing was paid back. When the refund
+may have gone through (timeout, 5xx – the provider's error says
+`outcomeUnknown`), it stays recorded without a `providerRefundId` and
+`PROVIDER_UNAVAILABLE` is thrown: check in the provider's dashboard and pay
+it back by hand if it did not go through – never refund it again.
 
 Errors: `INVOICE_NOT_FOUND`, `INVALID_STATE` (not paid, or `amount` not a
 positive whole number), `REFUND_TOO_HIGH`, `PROVIDER_UNAVAILABLE`, `BUSY`.

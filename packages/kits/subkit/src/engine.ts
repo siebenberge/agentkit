@@ -583,6 +583,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       lastError: null,
       paymentUrl: null,
       providerTransactionId: null,
+      paidVia: null,
       refundedTotal: 0,
       refunds: [],
       createdAt: date,
@@ -2692,6 +2693,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     transactionId: string | null,
     events: PendingSubscriptionEvent[],
     recover = true,
+    via: 'provider' | 'manual' = 'provider',
   ) {
     const date = now();
     const paid = await db.update(
@@ -2708,6 +2710,8 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         // `null` for a manual payment (bank transfer): a pending charge of the
         // invoice that still goes through is then reported as paid twice
         providerTransactionId: transactionId,
+        // what `refundInvoice` pays back through the provider
+        paidVia: via === 'manual' || transactionId !== null ? via : null,
         updatedAt: date,
       },
     );
@@ -2842,7 +2846,13 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     }
 
     const events: PendingSubscriptionEvent[] = [];
-    const paid = await markPaid(invoice, params.transactionId ?? null, events);
+    const paid = await markPaid(
+      invoice,
+      params.transactionId ?? null,
+      events,
+      true,
+      'manual',
+    );
 
     await emit(events);
 
@@ -3052,7 +3062,10 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       viaProvider =
         params.manual !== true &&
         transactionId !== null &&
-        !transactionId.startsWith('bank:') &&
+        // rows paid before 0.6 have no `paidVia`: bank payments by their id
+        (invoice.paidVia
+          ? invoice.paidVia === 'provider'
+          : !transactionId.startsWith('bank:')) &&
         provider?.refund !== undefined;
       refund = {
         id: generateId(),
@@ -3108,6 +3121,19 @@ export function createSubscriptions(options: SubscriptionsOptions) {
           { error, invoiceId: before.id },
           'subscriptions: provider refund failed',
         );
+
+        if (
+          (error as { outcomeUnknown?: unknown } | null)?.outcomeUnknown ===
+          true
+        ) {
+          // it may have gone through: the refund stays recorded (without the
+          // provider's id), so trying again cannot pay it back twice
+          throw new SubscriptionError(
+            'PROVIDER_UNAVAILABLE',
+            'The refund may have gone through – check with the provider before refunding again',
+          );
+        }
+
         // nothing moved: take the record back
         await rewriteRefunds(before.id, (refunds) =>
           refunds.filter((entry) => entry.id !== recorded.id),

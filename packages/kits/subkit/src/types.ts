@@ -277,6 +277,12 @@ export type Invoice = {
   paymentUrl: string | null;
   providerTransactionId: string | null;
   /**
+   * How it was paid: `provider` (payment page, charge), `manual`
+   * (`markInvoicePaid`, bank files); `null` when nothing was paid or in rows
+   * written before 0.6.
+   */
+  paidVia: 'provider' | 'manual' | null;
+  /**
    * Paid back so far, tax included (`refundInvoice`). `0` (or missing in
    * rows written before 0.6) when nothing was refunded.
    */

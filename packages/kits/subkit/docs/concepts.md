@@ -302,7 +302,7 @@ counts charge attempts (card) or dunning steps (invoice);
 | Status | Meaning |
 |---|---|
 | `open` | Owed. Card: waiting for or in its charge. Invoice: within its term or overdue |
-| `paid` | Paid (`paidAt`; `providerTransactionId` is the provider's id, `bank:<id>` for a bank file, your reference or `null` for `markInvoicePaid` and for an invoice with nothing to pay). Stays `paid` after a refund: `refundedTotal` and `refunds` |
+| `paid` | Paid (`paidAt`; `providerTransactionId` is the provider's id, `bank:<id>` for a bank file, your reference or `null` for `markInvoicePaid` and for an invoice with nothing to pay; `paidVia` says `provider` or `manual`). Stays `paid` after a refund: `refundedTotal` and `refunds` |
 | `void` | Not owed any more: voided by you, by an expired checkout, by an immediate cancel, or a failed upgrade charge |
 | `uncollectible` | Written off by dunning with `finalAction: 'cancel'`. Still payable |
 
