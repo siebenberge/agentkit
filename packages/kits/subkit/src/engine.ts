@@ -3385,10 +3385,16 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       }
 
       // the money moved: only the record of its id may fail from here on
-      recorded.providerRefundId = refundId;
       result =
         (await rewriteRefunds(before.id, (refunds) =>
-          refunds.map((entry) => (entry.id === recorded.id ? recorded : entry)),
+          refunds.map((entry) => {
+            if (entry.id !== recorded.id) return entry;
+
+            // the provider's notification may have been faster
+            recorded.providerRefundId = entry.providerRefundId ?? refundId;
+
+            return recorded;
+          }),
         )) ?? result;
     }
 

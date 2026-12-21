@@ -4325,5 +4325,31 @@ describe('review fixes 0.11', () => {
         refunds: [{ providerRefundId: 're_9' }],
       });
     });
+
+    it('keeps the refund id when the notification is faster', async () => {
+      const ctx = setup();
+      await subscribeWithCard(ctx);
+      const reference = ctx.hosted[0]!.referenceId;
+      const invoiceId = ctx.database.tables.invoice[0]!.id;
+      const event = refunded(reference, 'tx_first', { refundId: 're_9' });
+
+      ctx.provider.refund = async () => {
+        await ctx.webhook([event]);
+
+        return { refundId: 'tx_first' };
+      };
+
+      const { refund } = await ctx.subs.refundInvoice({
+        invoiceId,
+        amount: 400,
+      });
+      await ctx.webhook([event]);
+
+      expect(refund.providerRefundId).toBe('re_9');
+      expect(ctx.database.tables.invoice[0]).toMatchObject({
+        refundedTotal: 400,
+        refunds: [{ providerRefundId: 're_9' }],
+      });
+    });
   });
 });
