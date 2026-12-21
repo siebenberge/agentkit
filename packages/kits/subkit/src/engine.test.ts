@@ -497,7 +497,7 @@ describe('card subscriptions', () => {
 
   it('postpones charges while the provider is unavailable, without dunning', async () => {
     await subscribeWithCard(ctx);
-    ctx.results.push({ status: 'error', error: 'HTTP 503' });
+    ctx.results.push({ status: 'error', error: 'HTTP 429', notCharged: true });
 
     ctx.advance(31);
     const first = await ctx.subs.runDue();
@@ -519,6 +519,29 @@ describe('card subscriptions', () => {
     overview = await ctx.subs.getOverview('acc_1');
     expect(
       overview.invoices.every((invoice) => invoice.status === 'paid'),
+    ).toBe(true);
+  });
+
+  it('waits a lease before charging again after an unanswered charge', async () => {
+    await subscribeWithCard(ctx);
+    // a timeout / 5xx: the charge may have gone through
+    ctx.results.push({ status: 'error', error: 'HTTP 503' });
+
+    ctx.advance(31);
+    expect((await ctx.subs.runDue()).postponed).toBe(1);
+    expect(ctx.charges).toHaveLength(1);
+
+    ctx.advance(0.05); // > 1 hour: its webhook may still come
+    await ctx.subs.runDue();
+    expect(ctx.charges).toHaveLength(1);
+
+    ctx.advance(0.25); // > 6 hours
+    await ctx.subs.runDue();
+    expect(ctx.charges).toHaveLength(2);
+    expect(
+      (await ctx.subs.getOverview('acc_1')).invoices.every(
+        (invoice) => invoice.status === 'paid',
+      ),
     ).toBe(true);
   });
 
@@ -2044,7 +2067,8 @@ describe('races and settlement', () => {
     ctx.advance(1);
     await ctx.subs.runDue();
 
-    ctx.advance(1 / 24);
+    // unanswered charge: the next step waits for its webhook (6 hours)
+    ctx.advance(6 / 24);
     await ctx.subs.runDue();
 
     expect(ctx.database.tables.subscription[0]?.status).toBe('past_due');

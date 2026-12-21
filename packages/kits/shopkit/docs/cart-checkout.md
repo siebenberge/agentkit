@@ -461,7 +461,9 @@ internal cart and checks it out. It returns `{ order, payment }`:
 | `processing` | The saved payment method's charge was accepted; the webhook marks it paid |
 | `uncertain` | The provider did not answer – see [uncertain charges](#uncertain-charges) |
 
-A failed `placeOrder` leaves no cart behind for the customer's storefront.
+A failed `placeOrder` leaves no cart behind for the customer's storefront, and
+neither does an order of `placeOrder` that expires unpaid (its `cartId` is
+`null`).
 
 ### Saved payment methods
 
