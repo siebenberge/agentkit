@@ -43,7 +43,8 @@ arrays. A subscription row stored without `discount` (before 0.3) is read
 as no discount, one without `trialReminderAt` (before 0.4) as not reminded,
 one without `quantity` (before 0.7) as one seat, one without `pauseAt` (before 0.8) as not paused, an invoice without
 `taxes` / `rounding` (before 0.9) as one rate and no rounding, an invoice without
-`refundedTotal` / `refunds` (before 0.6) as not refunded.
+`refundedTotal` / `refunds` (before 0.6) as not refunded, one without
+`paymentReference` (before 0.11) as without a payment page to close.
 
 ### `Where` and operators
 
@@ -243,6 +244,7 @@ All ids are `text` (the engine's ids), dates `timestamptz`, amounts
 | `next_attempt_at` | timestamptz, null | When `runDue` looks at it next |
 | `last_error` | text, null | Last charge error |
 | `payment_url` | text, null | Online payment link |
+| `payment_reference` | text, null | Provider's reference of that payment page (0.11) |
 | `provider_transaction_id` | text, null | Paying or pending transaction (`bank:<id>` for bank files) |
 | `paid_via` | text, null | `provider` or `manual` (`markInvoicePaid`, bank files); decides how `refundInvoice` pays back (0.6) |
 | `refunded_total` | integer, default 0 | Paid back so far (`refundInvoice`, 0.6) |

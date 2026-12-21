@@ -55,8 +55,10 @@ newer.
   `unpaid` with "pay with card or TWINT" and the overdue invoice.
 - Current plan: name, status badge, next billing or end date and amount,
   the running coupon ("Promotion "Welcome": −50 %, 2 more billing
-  periods"), a scheduled change with "keep current plan", cancel /
-  withdraw cancellation.
+  periods"), the number of seats, a scheduled change of plan or seats with
+  "keep current plan", cancel / withdraw cancellation. A paused or locked
+  subscription can be canceled too; the dialog says that it ends at once
+  (0.11).
 - Plans: month / year toggle (starts on the subscription's interval, else
   yearly) with the yearly saving, price incl. VAT, monthly equivalent of
   yearly prices, trial badge, limits and features. Choosing a plan opens the
@@ -64,6 +66,8 @@ newer.
   promotion code field that shows what the code gives before the customer
   subscribes; a code typed but not applied is checked when they continue) or the change dialog (upgrade now or at the period end, as
   the engine decides).
+  While the subscription is paused plans cannot be chosen; a note says to
+  resume it first (0.11).
 - Payment method: card / TWINT with last 4 digits and expiry, or invoice
   with the payment term; change payment method, switch to card or to
   invoice.

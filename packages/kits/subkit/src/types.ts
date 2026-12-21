@@ -292,6 +292,11 @@ export type Invoice = {
   lastError: string | null;
   /** Online payment link for `send_invoice` invoices (optional). */
   paymentUrl: string | null;
+  /**
+   * Provider's reference of the payment page behind `paymentUrl`; `null` or
+   * missing in rows before 0.11.
+   */
+  paymentReference: string | null;
   providerTransactionId: string | null;
   /**
    * How it was paid: `provider` (payment page, charge), `manual`
@@ -325,6 +330,8 @@ export type InvoiceRefund = {
   /** The provider's id of the refund; `null` for a manual one. */
   providerRefundId: string | null;
   reason: string | null;
+  /** The card holder's bank took the payment back (chargeback, since 0.11). */
+  chargeback?: true;
   /** ISO 8601. */
   createdAt: string;
 };
@@ -366,6 +373,14 @@ export type Entitlements = {
   limits: Record<string, number | null>;
 };
 
+/**
+ * - `already_paid`: the invoice was paid before (paid twice);
+ * - `void`: the invoice was voided, or its subscription never started;
+ * - `amount_mismatch`: the amount or currency is not the invoice's.
+ */
+export type UnexpectedPaymentReason =
+  'already_paid' | 'void' | 'amount_mismatch';
+
 type EventPayload =
   | { type: 'subscription.activated'; subscription: Subscription }
   | { type: 'subscription.updated'; subscription: Subscription }
@@ -399,7 +414,17 @@ type EventPayload =
       final: boolean;
     }
   | { type: 'invoice.overdue'; invoice: Invoice; final: boolean }
-  | { type: 'payment_method.updated'; paymentMethod: PaymentMethod };
+  | { type: 'payment_method.updated'; paymentMethod: PaymentMethod }
+  | {
+      /** Money arrived that settles no invoice – usually to be refunded. */
+      type: 'payment.unexpected';
+      /** The invoice it was meant for (unchanged). */
+      invoice: Invoice;
+      transactionId: string;
+      amount: number;
+      currency: string;
+      reason: UnexpectedPaymentReason;
+    };
 
 /** Events passed to `onEvent`, always with the customer they concern. */
 export type SubscriptionEvent = EventPayload & { customer: Customer };

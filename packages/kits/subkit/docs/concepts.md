@@ -122,6 +122,7 @@ of the prices (monthly price × 12 against the yearly price):
 | Case | Result |
 |---|---|
 | Same plan and interval | `unchanged` – withdraws a scheduled change and a cancellation |
+| `paused` | `INVALID_STATE` – resume it first |
 | `trialing` | `changed` at once, no invoice |
 | `past_due` / `unpaid` | `INVALID_STATE` – settle the invoice first |
 | Period over, renewal not run yet | `BUSY` – try again after `runDue()` |
@@ -150,6 +151,13 @@ term. A difference of zero or less changes the plan without an invoice.
 A scheduled change is applied by the renewal at `currentPeriodEnd`, at the
 plan's price at that time.
 
+A [scheduled pause](api.md#pause) moves with the period: when a change of
+interval starts a new one, the pause begins at the new period end – or is
+withdrawn if `resumesAt` is not after it (0.11).
+
+A subscription keeps a `hidden` plan: its seats and payment method can still
+be changed, another interval of it cannot be bought (0.11).
+
 ### Cancel and resume
 
 `cancel({ externalId })` sets `cancelAtPeriodEnd`; the plan stays until
@@ -160,7 +168,7 @@ plan).
 
 `cancel({ externalId, immediately: true })` ends the subscription now and
 closes unfinished checkouts of the customer, so a late payment activates
-nothing. An `unpaid` subscription is always ended at once. On ending, open
+nothing. An `unpaid` or `paused` subscription is always ended at once. On ending, open
 invoices for periods that start after the end are voided; invoices of
 periods that were served stay open and owed, without further dunning.
 There are no refunds. With the [`usage`](configuration.md#usage) option,
@@ -346,8 +354,15 @@ outstanding card invoices at once.
    `invoice.overdue` (`final: true`), the subscription goes `unpaid` – or is
    canceled with `finalAction: 'cancel'`.
 
+When the reminder is more than a day late (the cron did not run), the grace
+days start with the reminder, so the customer always has them (0.11).
+
 With `dunning.reminderFees` each step adds its fee to the invoice (a line
 without VAT); `invoice.total` in the event already contains it.
+
+A payment page opened before the fee was added asks for the amount without
+it. Since 0.11 the page is deleted at the provider; if the customer pays it
+anyway, the invoice is paid with that amount and the fee is dropped.
 
 There are two steps.
 
@@ -379,7 +394,9 @@ Statuses: `open` → `completed`, `failed` (payment declined on the page) or
 reference is `ck_<checkoutId>`. A new `subscribe()` expires the customer's
 earlier unfinished subscriptions. `payInvoice()` is not a checkout: it is a
 one-off payment link (`charge` mode, reference `in_<invoiceId>_link`),
-stored as `paymentUrl` on the invoice and reused.
+stored as `paymentUrl` on the invoice and reused. Its page is closed at the
+provider when the invoice is paid another way, voided or raised by a
+reminder fee (`paymentReference`, 0.11).
 
 ## Jobs
 
@@ -392,7 +409,9 @@ One run does, in this order:
    `incomplete` subscriptions (first invoice voided).
 2. Renews `active` / `trialing` subscriptions whose period ended (or ends
    them if canceled, or if their plan is gone), and ends `past_due` /
-   `unpaid` ones that were canceled for the period end.
+   `unpaid` ones that were canceled for the period end. Resumes `paused`
+   ones on `resumesAt`; those with an overdue invoice wait and do not count
+   towards `limit`.
 3. Works through open invoices with `nextAttemptAt` in the past: charges,
    retries, status checks of pending charges, invoice reminders.
 
@@ -462,14 +481,15 @@ What the engine guarantees with an adapter that keeps the
   subscription before any money moves: a double click charges once.
 - `subscribe()` and the activation of a checkout lock the customer row in a
   transaction: two checkouts paid at the same time give one live
-  subscription (the other payment is logged for a refund).
+  subscription (the other payment is reported: `payment.unexpected`).
 - Webhooks are idempotent: a redelivered or duplicated notification changes
-  nothing; a payment that does not match the invoice amount and currency is
-  rejected (`WEBHOOK_INVALID`).
+  nothing. A payment that settles no invoice (paid twice, voided, another
+  amount) is reported with `payment.unexpected` (0.11).
 - A charge takes a 6-hour lease: if the process dies mid-charge the invoice
   is looked at again later.
 - `markInvoicePaid`, `voidInvoice` and `reconcileBankPayments` act only on
-  open (or written-off) invoices; repeating them changes nothing.
+  open (or written-off) invoices; repeating them changes nothing
+  (`markInvoicePaid` refuses a void one with `INVALID_STATE`).
 
 Without `transaction` on the adapter a crash between two writes can leave a
 renewed subscription without its invoice. Both shipped adapters have it.

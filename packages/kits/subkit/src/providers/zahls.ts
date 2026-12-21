@@ -16,6 +16,8 @@ export type ZahlsProviderOptions = {
   language?: string;
   /** Default `https://api.zahls.ch/v1.0`. */
   baseUrl?: string;
+  /** Requests are given up after this time (default 30000). */
+  timeoutMs?: number;
   fetch?: typeof fetch;
 };
 
@@ -35,6 +37,10 @@ type ZahlsPayment = {
 type ZahlsTransaction = {
   id: number;
   status: string;
+  /** Processed amount; of a refund the amount paid back. */
+  amount?: number | null;
+  /** The refunded payment, on refund transactions. */
+  originalTransactionId?: number | string | null;
   referenceId?: string | null;
   payment?: ZahlsPayment | null;
   invoice?: {
@@ -74,6 +80,7 @@ const TOKEN_GONE = /expired|revoked|not found|abgelaufen|widerrufen/i;
 const SUCCEEDED = ['confirmed'];
 const PENDING = ['waiting', 'processing', 'uncaptured', 'reserved'];
 const FAILED = ['declined', 'error', 'cancelled', 'expired'];
+const REFUNDED = ['refunded', 'partially-refunded', 'chargeback'];
 
 /**
  * zahls.ch provider.
@@ -91,9 +98,10 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
   const baseUrl = options.baseUrl ?? 'https://api.zahls.ch/v1.0';
   const doFetch = options.fetch ?? fetch;
   const instance = encodeURIComponent(options.instance);
+  const timeoutMs = options.timeoutMs ?? 30_000;
 
   async function call<T>(
-    method: 'GET' | 'POST',
+    method: 'GET' | 'POST' | 'DELETE',
     path: string,
     body?: Record<string, unknown>,
   ) {
@@ -105,6 +113,8 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
+      // a request without an answer must not block a cron run or a checkout
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     let data: ZahlsResponse<T>;
@@ -139,8 +149,8 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
   }
 
   /** Trimmed value, `null` for missing / blank strings. */
-  function text(value: string | null | undefined) {
-    const trimmed = value?.trim();
+  function text(value: unknown) {
+    const trimmed = typeof value === 'string' ? value.trim() : '';
 
     return trimmed ? trimmed : null;
   }
@@ -183,6 +193,9 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
             forename: { value: forename ?? '' },
             surname: { value: rest.join(' ') },
           },
+          ...(params.expiresInMinutes
+            ? { validity: Math.max(1, Math.ceil(params.expiresInMinutes)) }
+            : {}),
           ...(options.language ? { lang: options.language } : {}),
           ...(options.paymentMethods?.length
             ? { pm: options.paymentMethods }
@@ -199,6 +212,20 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
       }
 
       return { url: gateway.link, reference: String(gateway.id) };
+    },
+
+    async cancelHostedPayment(reference) {
+      const { ok, response, data } = await call<unknown>(
+        'DELETE',
+        `/Gateway/${encodeURIComponent(reference)}/`,
+      );
+
+      // 404: gone already
+      if (!ok && response.status !== 404) {
+        throw new Error(
+          `zahls: could not delete the payment page (${data.message ?? `HTTP ${response.status}`})`,
+        );
+      }
     },
 
     async chargeToken(params): Promise<ChargeResult> {
@@ -336,6 +363,14 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
         );
       }
 
+      // valid JSON, but not a notification (`null`, a string …)
+      if (typeof body !== 'object' || body === null) {
+        throw new SubscriptionError(
+          'WEBHOOK_INVALID',
+          'zahls: body is not an object',
+        );
+      }
+
       const id = body.transaction?.id;
       const claimedReference =
         text(body.transaction?.referenceId) ??
@@ -414,6 +449,26 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
           transactionId,
           error: `Payment ${status}`,
         });
+      } else if (REFUNDED.includes(status)) {
+        // a refund is a transaction of its own that names the payment; a
+        // chargeback may be the payment itself
+        const amount = Math.abs(transaction.amount ?? 0);
+        const currency =
+          transaction.invoice?.currencyAlpha3 ?? transaction.invoice?.currency;
+
+        if (Number.isSafeInteger(amount) && amount > 0 && currency) {
+          events.push({
+            type: 'payment.refunded',
+            referenceId,
+            transactionId: String(
+              transaction.originalTransactionId ?? transactionId,
+            ),
+            refundId: transactionId,
+            amount,
+            currency,
+            chargeback: status === 'chargeback',
+          });
+        }
       }
 
       return events;

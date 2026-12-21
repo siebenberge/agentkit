@@ -593,8 +593,8 @@ export const it: Dict = {
       },
       'subkit.INVALID_STATE': {
         cause:
-          'Non possibile nello stato attuale: il checkout dell’abbonamento non è concluso, oppure una fattura aperta va saldata prima di un cambio di piano.',
-        fix: 'Concludi o annulla il checkout, oppure paga la fattura aperta, poi riprova.',
+          'Non possibile nello stato attuale: il checkout dell’abbonamento non è concluso, una fattura aperta va saldata prima di un cambio di piano, l’abbonamento è in pausa, oppure la fattura è annullata.',
+        fix: 'Concludi o annulla il checkout, paga la fattura aperta oppure riattiva l’abbonamento, poi riprova.',
       },
       'subkit.PAYMENT_METHOD_REQUIRED': {
         cause:

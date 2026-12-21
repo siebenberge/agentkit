@@ -669,3 +669,33 @@ describe('createSubscriptionsHandler', () => {
     ).resolves.toEqual({ type: 'subscribed' });
   });
 });
+
+describe('rate limits 0.11', () => {
+  it('limits plan changes and payment links', async () => {
+    const refused = new Set<string>();
+    const { client, hosted } = setup({
+      rateLimit: (check) => ({ allowed: !refused.has(check.route) }),
+    });
+
+    await client.subscribe({
+      planId: 'pro',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+    });
+    const [invoice] = (await client.overview()).invoices;
+
+    refused.add('change-plan').add('invoice-payment');
+
+    await expect(
+      client.changePlan({ planId: 'pro', interval: 'year' }),
+    ).rejects.toMatchObject({ code: 'RATE_LIMITED', status: 429 });
+    await expect(client.payInvoice(invoice!.id)).rejects.toMatchObject({
+      code: 'RATE_LIMITED',
+    });
+    expect(hosted).toEqual([]);
+
+    refused.clear();
+    await client.payInvoice(invoice!.id);
+    expect(hosted).toHaveLength(1);
+  });
+});

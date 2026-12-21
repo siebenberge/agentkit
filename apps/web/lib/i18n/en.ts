@@ -590,8 +590,8 @@ export const en: Dict = {
       },
       'subkit.INVALID_STATE': {
         cause:
-          'Not possible in the current state: the checkout of the subscription is unfinished, or an open invoice has to be settled before a plan change.',
-        fix: 'Finish or cancel the checkout, or pay the open invoice, then try again.',
+          'Not possible in the current state: the checkout of the subscription is unfinished, an open invoice has to be settled before a plan change, the subscription is paused, or the invoice is void.',
+        fix: 'Finish or cancel the checkout, pay the open invoice or resume the subscription, then try again.',
       },
       'subkit.PAYMENT_METHOD_REQUIRED': {
         cause:

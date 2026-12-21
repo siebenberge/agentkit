@@ -13,6 +13,7 @@ implement the interface.
 interface PaymentProvider {
   id: string;
   createHostedPayment(params: CreateHostedPaymentParams): Promise<{ url: string; reference: string }>;
+  cancelHostedPayment?(reference: string): Promise<void>;
   chargeToken(params: ChargeTokenParams): Promise<ChargeResult>;
   getTransactionStatus?(transactionId: string): Promise<'succeeded' | 'pending' | 'failed'>;
   refund?(params: RefundParams): Promise<{ refundId: string }>;
@@ -24,6 +25,7 @@ interface PaymentProvider {
 |---|---|---|
 | `id` | – | Stored on every payment method (`provider`) |
 | `createHostedPayment` | `subscribe`, `updatePaymentMethod`, `payInvoice` | Create a payment page; return its `url` and the provider's id of it (`reference`). Throw when that fails |
+| `cancelHostedPayment` (0.11) | `runDue`, `markInvoicePaid`, `voidInvoice`, `subscribe`, `cancel` | Optional. Take the page `reference` offline: its invoice was paid another way, voided or raised by a reminder fee, or its checkout was replaced. Errors are logged only – a payment that arrives anyway is handled |
 | `chargeToken` | `runDue`, `changePlan` | Charge a saved token (merchant initiated); return a `ChargeResult` |
 | `getTransactionStatus` | `runDue` | Optional. Final state of a `pending` charge |
 | `refund` | `refundInvoice()` of an invoice paid through the provider | Optional. Pays (part of) a payment back: `RefundParams` – `transactionId`, `amount`, `currency`, `reason`; returns `{ refundId }`. Throw when the provider refuses; set `outcomeUnknown: true` on the error when it may have gone through anyway (timeout, 5xx) |
@@ -47,6 +49,7 @@ type CreateHostedPaymentParams = {
   successUrl: string;
   cancelUrl: string;
   failedUrl: string;
+  expiresInMinutes?: number;    // 0.11: checkouts, from `checkout.expiresInHours`
 };
 ```
 
@@ -96,7 +99,9 @@ type ProviderEvent =
       details: { brand: string | null; last4: string | null; expiry: string | null } }
   | { type: 'payment.succeeded'; referenceId: string; transactionId: string;
       amount: number; currency: string }
-  | { type: 'payment.failed'; referenceId: string; transactionId: string; error: string };
+  | { type: 'payment.failed'; referenceId: string; transactionId: string; error: string }
+  | { type: 'payment.refunded'; referenceId: string; transactionId: string; // 0.11
+      refundId: string; amount: number; currency: string; chargeback: boolean };
 
 type WebhookContext = { isKnownReference: (referenceId: string) => Promise<boolean> };
 ```
@@ -116,8 +121,14 @@ Rules:
   provider cannot be reached (answered 500, so the provider retries).
 - Return `[]` for notifications that do not matter.
 
-`payment.succeeded` must carry the amount and currency actually paid; the
-engine rejects one that does not match the invoice (`WEBHOOK_INVALID`).
+`payment.succeeded` must carry the amount and currency actually paid. One
+that does not match the invoice settles nothing: the engine emits
+[`payment.unexpected`](events.md#paymentunexpected) (until 0.10 the webhook
+was answered with `WEBHOOK_INVALID`).
+`payment.refunded` reports a refund or chargeback, also one made in the
+provider's dashboard: `transactionId` is the payment, `refundId` the
+provider's id of the refund (the same in every notification – it is recorded
+once), `amount` what this refund paid back.
 `payment.failed` of a charge counts only when its `transactionId` is the
 pending charge of the invoice.
 
@@ -142,6 +153,7 @@ const provider = zahlsProvider({
 | `paymentMethods` | `string[]` | all of the instance | Payment methods on the hosted page (zahls `pm` ids, e.g. `['twint']`) |
 | `language` | `string` | zahls default | Language of the hosted page: `de`, `en`, `fr`, `it` |
 | `baseUrl` | `string` | `https://api.zahls.ch/v1.0` | API base URL |
+| `timeoutMs` | `number` | `30000` | Requests are given up after this time (0.11); a charge or refund without an answer counts as "may have gone through" |
 | `fetch` | `typeof fetch` | global `fetch` | Custom fetch (tests, proxies) |
 
 ### What it does
@@ -150,7 +162,9 @@ const provider = zahlsProvider({
   `save` and `charge_and_save`) and `chargeOnAuthorization`
   (`charge_and_save`). The customer's email and name are prefilled, the
   result page is skipped, `successUrl` / `failedUrl` / `cancelUrl` are the
-  redirects. `reference` is the gateway id.
+  redirects. `reference` is the gateway id. A checkout's page expires with it
+  (`validity`, 0.11); a page that must not be paid any more is deleted
+  (`DELETE /Gateway/{id}/`, 0.11).
 - Tokenization: the `authorized` transaction of the pre-authorization is
   the token; card brand or wallet (e.g. TWINT), last 4 digits and expiry
   come from the transaction.
@@ -172,7 +186,9 @@ const provider = zahlsProvider({
   otherwise the transaction is fetched from the API and its reference must
   match – a forged request cannot mark anything paid. `authorized` →
   `payment_method.saved`, `confirmed` → `payment.succeeded` (amount and
-  currency of the transaction's invoice), failed states → `payment.failed`.
+  currency of the transaction's invoice), failed states → `payment.failed`;
+  `refunded`, `partially-refunded` and `chargeback` → `payment.refunded` with
+  the amount of that transaction (0.11).
 
 ### Setting the zahls.ch webhook
 
@@ -192,7 +208,7 @@ so zahls.ch delivers again. Limit it with the handler's `rateLimit`.
 
 ### Writing a provider
 
-Implement the four methods and keep the rules above. A sketch:
+Implement the required methods and keep the rules above. A sketch:
 
 ```ts
 import { SubscriptionError, type PaymentProvider } from '@agentkit.ch/subkit';

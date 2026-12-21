@@ -18,6 +18,11 @@ export type CreateHostedPaymentParams = {
   successUrl: string;
   cancelUrl: string;
   failedUrl: string;
+  /**
+   * The page is not needed longer than this: let it expire when the provider
+   * can (a later payment is still handled). Missing = no end.
+   */
+  expiresInMinutes?: number;
 };
 
 export type ChargeTokenParams = {
@@ -87,6 +92,22 @@ export type ProviderEvent =
       referenceId: string;
       transactionId: string;
       error: string;
+    }
+  /**
+   * (Part of) a payment went back: a refund – also one made in the
+   * provider's dashboard – or a chargeback.
+   */
+  | {
+      type: 'payment.refunded';
+      referenceId: string;
+      /** The payment that was refunded. */
+      transactionId: string;
+      /** The provider's id of the refund, the same whenever it is reported. */
+      refundId: string;
+      /** Minor units, of this refund only. */
+      amount: number;
+      currency: string;
+      chargeback: boolean;
     };
 
 export type WebhookContext = {
@@ -110,6 +131,13 @@ export interface PaymentProvider {
   createHostedPayment(
     params: CreateHostedPaymentParams,
   ): Promise<{ url: string; reference: string }>;
+
+  /**
+   * Takes a payment page offline that must not be paid any more (`reference`
+   * from `createHostedPayment`). Optional: without it a late payment is
+   * handled when its webhook arrives.
+   */
+  cancelHostedPayment?(reference: string): Promise<void>;
 
   /** Merchant-initiated charge of a stored token. */
   chargeToken(params: ChargeTokenParams): Promise<ChargeResult>;

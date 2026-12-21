@@ -33,7 +33,7 @@ onEvent: async (event: SubscriptionEvent) => {
 | `subscription.activated` | `subscription` | `subscriptionActivated` / `trialStarted` (status `trialing`) |
 | `subscription.updated` | `subscription` | – |
 | `subscription.renewed` | `subscription` | – |
-| `subscription.cancel_scheduled` | `subscription` | – |
+| `subscription.cancel_scheduled` | `subscription` | `cancellationScheduled` (0.11) |
 | `subscription.pause_scheduled` | `subscription` | `subscriptionPaused` |
 | `subscription.paused` | `subscription` | – |
 | `subscription.resumed` | `subscription` | – |
@@ -47,6 +47,7 @@ onEvent: async (event: SubscriptionEvent) => {
 | `invoice.payment_failed` | `invoice`, `error`, `final` | `paymentFailed` / `paymentFailedFinal` |
 | `invoice.overdue` | `invoice`, `final` | `invoiceOverdue` / `invoiceOverdueFinal` |
 | `payment_method.updated` | `paymentMethod` | – |
+| `payment.unexpected` (0.11) | `invoice`, `transactionId`, `amount`, `currency`, `reason` | `unexpectedPayment`, to you (`operator`) |
 
 The payloads are the stored rows after the change. `paymentMethod`
 includes the provider `token` – do not pass it on. What the emails say:
@@ -72,7 +73,8 @@ a trial).
 The subscription changed without a renewal:
 
 - `changePlan()` – a change in the trial, a scheduled change, or an
-  applied upgrade (not for `unchanged`);
+  applied upgrade; for `unchanged` only when it withdrew a cancellation or a
+  scheduled change (0.11);
 - `resume()` withdrew a cancellation;
 - `switchToInvoice()`;
 - `past_due` / `unpaid` went back to `active` because the overdue invoices
@@ -137,7 +139,8 @@ Dunning is over with `finalAction: 'unpaid'` (default): the plan is locked
 
 The subscription ended (`status: 'canceled'`, `endedAt`):
 
-- `cancel({ immediately: true })`, or `cancel()` of an `unpaid` one;
+- `cancel({ immediately: true })`, or `cancel()` of an `unpaid` or `paused`
+  one;
 - the period ended after `cancel()`;
 - the renewal found the plan or interval removed from `plans`;
 - dunning is over with `finalAction: 'cancel'` – then `reason: 'unpaid'`.
@@ -176,6 +179,12 @@ it settled the last overdue invoice.
 `InvoiceRefund` (`amount`, `tax`, `method`, `providerRefundId`, `reason`,
 `createdAt`); `invoice.refundedTotal` is what went back so far. Not fired
 when the provider refused the refund.
+
+Since 0.11 also fired for a refund or chargeback the provider reports, e.g.
+one made in its dashboard: it is recorded on the invoice like
+`refundInvoice()` does. A chargeback has `refund.chargeback: true` and sends
+no email. The subscription stays as it is – decide in `onEvent` whether to
+cancel it.
 
 ### `invoice.payment_failed`
 
@@ -219,6 +228,24 @@ A checkout saved a new payment method (subscribe or
 previous one is `inactive`. Fields: `brand` (`visa`, `mastercard`, `twint`
 …), `last4`, `expiry` (`MM/YY`), `provider`, `token`. A redelivered
 notification for a known token fires nothing.
+
+## Payment events
+
+### `payment.unexpected`
+
+Money arrived that settles no invoice (0.11). Look at it with the provider
+and refund it there if it was not owed.
+
+| `reason` | Meaning |
+|---|---|
+| `already_paid` | The invoice was paid before – paid twice |
+| `void` | The invoice was voided, its checkout was replaced by another subscription, or a plan change was charged but could not be applied |
+| `amount_mismatch` | Another amount or currency than the invoice's; the invoice stays open |
+
+`invoice` is the invoice the payment was meant for, unchanged. The same
+payment can be reported more than once (the provider delivers a
+notification again): use `transactionId` to recognise it. With
+`operator` in `createEmailNotifier()` you get an email.
 
 ## Order
 

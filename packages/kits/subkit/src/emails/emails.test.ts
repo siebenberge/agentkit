@@ -43,6 +43,7 @@ const invoice: Invoice = {
   nextAttemptAt: null,
   lastError: null,
   paymentUrl: null,
+  paymentReference: null,
   providerTransactionId: null,
   taxes: null,
   rounding: 0,
@@ -346,5 +347,100 @@ describe('swiss QR-bill reference', () => {
     const long = swissPaymentReference('INV-2026101512-A1B2C3', qrIban);
     expect(long).toHaveLength(27);
     expect(isQRReferenceValid(long)).toBe(true);
+  });
+});
+
+describe('emails 0.11', () => {
+  const at = new Date('2026-12-31T10:00:00.000Z');
+  const send = (messages: BillingEmailMessage[]) =>
+    createEmailNotifier({
+      productName: 'Acme',
+      send: (message) => {
+        messages.push(message);
+      },
+      links: { billing: () => 'https://app/billing' },
+      locale: 'de',
+      operator: {
+        email: 'admin@acme.ch',
+        locale: 'en',
+        url: (_, { id }) => `https://app/admin/${id}`,
+      },
+    });
+
+  it('confirms a cancellation to the customer', async () => {
+    const messages: BillingEmailMessage[] = [];
+
+    await send(messages)({
+      type: 'subscription.cancel_scheduled',
+      customer,
+      subscription: { planId: 'Pro', currentPeriodEnd: at },
+    } as SubscriptionEvent);
+
+    expect(messages[0]).toMatchObject({
+      to: 'kasse@verein.ch',
+      subject: 'Kündigung deines Acme-Abos bestätigt',
+    });
+    expect(messages[0]?.text).toContain('31.12.2026');
+  });
+
+  it('tells the operator, not the customer, about an unexpected payment', async () => {
+    const messages: BillingEmailMessage[] = [];
+
+    await send(messages)({
+      type: 'payment.unexpected',
+      customer,
+      invoice,
+      transactionId: 'tx_9',
+      amount: 19000,
+      currency: 'CHF',
+      reason: 'already_paid',
+    });
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      to: 'admin@acme.ch',
+      subject: 'Unexpected payment for invoice MB-2026-000042',
+    });
+    expect(messages[0]?.text).toContain('tx_9');
+    expect(messages[0]?.text).toContain('The invoice was already paid.');
+    expect(messages[0]?.text).toContain('https://app/admin/inv_1');
+    expect(messages[0]?.text).not.toContain('Hello');
+  });
+
+  it('sends no refund email for a chargeback', async () => {
+    const messages: BillingEmailMessage[] = [];
+
+    await send(messages)({
+      type: 'invoice.refunded',
+      customer,
+      invoice,
+      refund: {
+        id: 'r',
+        amount: 100,
+        tax: 8,
+        method: 'provider',
+        providerRefundId: 're',
+        reason: null,
+        chargeback: true,
+        createdAt: at.toISOString(),
+      },
+    });
+
+    expect(messages).toEqual([]);
+  });
+
+  it('prints no VAT on invoices without VAT', () => {
+    const render = (fields: Partial<Invoice>, vatNumber?: string) =>
+      renderInvoiceHtml({
+        invoice: { ...invoice, ...fields },
+        customer,
+        seller: { name: 'Acme', vatNumber },
+        locale: 'de',
+      });
+    const free = { subtotal: 19000, tax: 0, taxRateBps: 0 };
+
+    expect(render({})).toContain('MWST 8.1 %');
+    expect(render(free)).not.toContain('MWST');
+    expect(render(free, 'CHE-123.456.789 MWST')).toContain('MWST 0.0 %');
   });
 });

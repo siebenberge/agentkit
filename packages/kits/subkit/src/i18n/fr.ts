@@ -71,6 +71,9 @@ export const fr: Messages = {
       pauseScheduled:
         'En pause dès le {{date}} – ta formule reste active jusque-là.',
       scheduledChange: 'Dès le {{date}}, tu passes à {{plan}} ({{interval}}).',
+      quantity: '{{quantity}} unités.',
+      scheduledQuantity:
+        'Dès le {{date}}, tu ne paies plus que {{quantity}} unités.',
       discount: 'Code promo « {{name}} » : {{discount}}, {{duration}}.',
     },
     discount: {
@@ -106,6 +109,7 @@ export const fr: Messages = {
       title: 'Formules',
       description:
         'Tous les prix TVA incluse. Résiliable en tout temps pour la fin de la période.',
+      pausedHint: 'Reprends ton abonnement pour changer de plan.',
       save: '−{{percent}} %',
       current: 'Formule actuelle',
       choose: 'Choisir',
@@ -196,6 +200,8 @@ export const fr: Messages = {
       title: 'Résilier l’abonnement ?',
       description:
         'Ta formule reste active jusqu’au {{date}}, ensuite tu passes automatiquement à la formule gratuite. Tu peux annuler la résiliation d’ici là.',
+      descriptionNow:
+        'Ton abonnement prend fin immédiatement et tu passes au plan gratuit. Les factures ouvertes restent dues.',
       keep: 'Garder l’abonnement',
       confirm: 'Résilier',
     },
@@ -219,6 +225,11 @@ export const fr: Messages = {
       plan: 'Formule',
       invoice: 'Facture',
       amount: 'Montant',
+    },
+    unexpectedReasons: {
+      already_paid: 'La facture était déjà payée.',
+      void: 'La facture est annulée.',
+      amount_mismatch: 'Le montant ne correspond pas à la facture.',
     },
     subscriptionActivated: {
       subject: 'Ton abonnement {{productName}} est actif',
@@ -296,6 +307,20 @@ export const fr: Messages = {
       body: 'La facture de {{amount}} est toujours ouverte malgré notre rappel. Les fonctions de ta formule sont bloquées jusqu’à son paiement. Tes données sont conservées.',
       cta: 'Payer la facture',
       dateLabel: 'Échue le',
+    },
+    cancellationScheduled: {
+      subject: 'Résiliation de ton abonnement {{productName}} confirmée',
+      heading: 'Nous avons reçu ta résiliation',
+      body: 'Nous avons reçu ta résiliation. Ton abonnement {{planName}} reste actif jusqu’au {{date}}, puis tu continues à utiliser {{productName}} avec le plan gratuit. D’ici là, tu peux annuler la résiliation dans la gestion de l’abonnement.',
+      cta: 'Gérer l’abonnement',
+      dateLabel: 'Actif jusqu’au',
+    },
+    unexpectedPayment: {
+      subject: 'Paiement inattendu pour la facture {{invoiceNumber}}',
+      heading: 'Un paiement n’a pas pu être comptabilisé',
+      body: '{{customerName}} a payé {{amount}} (transaction {{transactionId}}), mais ce montant ne règle aucune facture ouverte : {{reason}} Vérifie le paiement auprès du prestataire de paiement et rembourse-le si nécessaire.',
+      cta: 'Vérifier la facture',
+      dateLabel: 'Date',
     },
     subscriptionCanceled: {
       subject: 'Ton abonnement {{productName}} est terminé',

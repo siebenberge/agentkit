@@ -70,6 +70,8 @@ export const it: Messages = {
       pauseScheduled:
         'In pausa dal {{date}} – fino ad allora il tuo piano resta attivo.',
       scheduledChange: 'Dal {{date}} passi a {{plan}} ({{interval}}).',
+      quantity: '{{quantity}} unità.',
+      scheduledQuantity: 'Dal {{date}} paghi solo per {{quantity}} unità.',
       discount: 'Codice promozionale «{{name}}»: {{discount}}, {{duration}}.',
     },
     discount: {
@@ -105,6 +107,7 @@ export const it: Messages = {
       title: 'Piani',
       description:
         'Tutti i prezzi IVA inclusa. Disdicibile in ogni momento per la fine del periodo.',
+      pausedHint: 'Riattiva il tuo abbonamento per cambiare piano.',
       save: '−{{percent}} %',
       current: 'Piano attuale',
       choose: 'Scegli',
@@ -194,6 +197,8 @@ export const it: Messages = {
       title: 'Disdire l’abbonamento?',
       description:
         'Il tuo piano resta attivo fino al {{date}}, poi passi automaticamente al piano gratuito. Fino ad allora puoi ritirare la disdetta.',
+      descriptionNow:
+        'Il tuo abbonamento termina subito e passi al piano gratuito. Le fatture aperte restano dovute.',
       keep: 'Mantieni l’abbonamento',
       confirm: 'Disdici',
     },
@@ -217,6 +222,11 @@ export const it: Messages = {
       plan: 'Piano',
       invoice: 'Fattura',
       amount: 'Importo',
+    },
+    unexpectedReasons: {
+      already_paid: 'La fattura era già pagata.',
+      void: 'La fattura è annullata.',
+      amount_mismatch: 'L’importo non corrisponde alla fattura.',
     },
     subscriptionActivated: {
       subject: 'Il tuo abbonamento {{productName}} è attivo',
@@ -294,6 +304,20 @@ export const it: Messages = {
       body: 'La fattura di {{amount}} è ancora aperta nonostante il promemoria. Le funzioni del tuo piano sono bloccate finché non è pagata. I tuoi dati restano conservati.',
       cta: 'Paga la fattura',
       dateLabel: 'Scaduta il',
+    },
+    cancellationScheduled: {
+      subject: 'Disdetta del tuo abbonamento {{productName}} confermata',
+      heading: 'Abbiamo ricevuto la tua disdetta',
+      body: 'Abbiamo ricevuto la tua disdetta. Il tuo abbonamento {{planName}} resta attivo fino al {{date}}, poi continui a usare {{productName}} con il piano gratuito. Fino ad allora puoi revocare la disdetta nella gestione dell’abbonamento.',
+      cta: 'Gestisci abbonamento',
+      dateLabel: 'Attivo fino al',
+    },
+    unexpectedPayment: {
+      subject: 'Pagamento inatteso per la fattura {{invoiceNumber}}',
+      heading: 'Un pagamento non ha potuto essere registrato',
+      body: 'Sono arrivati {{amount}} da {{customerName}} (transazione {{transactionId}}) che non saldano nessuna fattura aperta: {{reason}} Controlla il pagamento presso il fornitore di pagamento e rimborsalo se necessario.',
+      cta: 'Controlla fattura',
+      dateLabel: 'Data',
     },
     subscriptionCanceled: {
       subject: 'Il tuo abbonamento {{productName}} è terminato',

@@ -39,6 +39,7 @@ import type {
   SubscriptionDiscount,
   SubscriptionEvent,
   SubscriptionStatus,
+  UnexpectedPaymentReason,
 } from './types';
 
 /** Statuses that hold the customer's single "current" subscription. */
@@ -504,11 +505,18 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     return plan;
   }
 
-  function requirePrice(planId: string, interval: BillingInterval) {
+  function requirePrice(
+    planId: string,
+    interval: BillingInterval,
+    /** The subscription to change: it may keep a plan that is hidden now. */
+    current?: Subscription,
+  ) {
     const plan = getPlan(planId);
     const price = plan.prices[interval];
+    const keepsPlan =
+      current?.planId === planId && current.interval === interval;
 
-    if (!price || plan.hidden) {
+    if (!price || (plan.hidden && !keepsPlan)) {
       throw new SubscriptionError(
         'PLAN_NOT_PURCHASABLE',
         `Plan "${planId}" cannot be bought ${interval}ly`,
@@ -621,6 +629,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       nextAttemptAt: params.schedule && !free ? dueAt : null,
       lastError: null,
       paymentUrl: null,
+      paymentReference: null,
       providerTransactionId: null,
       paidVia: null,
       refundedTotal: 0,
@@ -870,8 +879,9 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     extra: Partial<Subscription> = {},
     /** Only if nothing else changed the subscription since it was read. */
     unchangedSince?: Date,
+    store: StorageAdapter = db,
   ) {
-    return db.update(
+    return store.update(
       'subscription',
       [
         { field: 'id', value: subscription.id },
@@ -1497,6 +1507,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         successUrl: params.urls.successUrl,
         cancelUrl: params.urls.cancelUrl,
         failedUrl: params.urls.failedUrl ?? params.urls.cancelUrl,
+        expiresInMinutes: Math.ceil(checkoutHours * 60),
       });
 
       await db.update('checkout', [{ field: 'id', value: checkout.id }], {
@@ -1513,6 +1524,23 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       });
 
       throw error;
+    }
+  }
+
+  /**
+   * Takes a payment page that must not be paid any more offline (best
+   * effort: a payment that arrives anyway is handled by the webhook).
+   */
+  async function closePaymentPage(reference: string | null | undefined) {
+    if (!reference || !provider.cancelHostedPayment) return;
+
+    try {
+      await provider.cancelHostedPayment(reference);
+    } catch (error) {
+      logger.error(
+        { error, reference },
+        'subscriptions: payment page could not be closed',
+      );
     }
   }
 
@@ -1598,6 +1626,15 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       { status: 'void', paidAt: null, updatedAt: now() },
     );
 
+    // pages that are still payable (the others expired by themselves)
+    const payable = await db.findMany('checkout', {
+      where: [
+        { field: 'subscriptionId', value: subscription.id },
+        { field: 'status', operator: 'in', value: ['open', 'failed'] },
+        { field: 'expiresAt', operator: 'gt', value: now() },
+      ],
+    });
+
     await db.update(
       'checkout',
       [
@@ -1606,6 +1643,10 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       ],
       { status: 'expired', updatedAt: now() },
     );
+
+    for (const checkout of payable) {
+      await closePaymentPage(checkout.providerReference);
+    }
   }
 
   /**
@@ -1815,7 +1856,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     );
 
     // an invoice whose charge is still being processed is not paid again
-    const [outstanding] = await db.findMany('invoice', {
+    const unpaid = await db.findMany('invoice', {
       where: [
         { field: 'subscriptionId', value: subscription.id },
         { field: 'status', value: 'open' },
@@ -1823,10 +1864,17 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         { field: 'providerTransactionId', value: null },
       ],
       sortBy: { field: 'dueAt', direction: 'asc' },
-      limit: 1,
     });
+    const outstanding = unpaid.find((invoice) => !isBeingCharged(invoice));
 
-    const plan = getPlan(subscription.planId);
+    // the plan may not be configured any more: the card can still be changed
+    const plan: Plan = plansById.get(subscription.planId) ?? {
+      id: subscription.planId,
+      name: subscription.planId,
+      features: [],
+      limits: {},
+      prices: {},
+    };
 
     // the checkout pays this invoice – no automatic retry meanwhile. Only
     // once per invoice: abandoned checkouts must not postpone dunning forever
@@ -1841,10 +1889,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       outstanding.nextAttemptAt !== null &&
       !pausedBefore
     ) {
-      await db.update('invoice', [{ field: 'id', value: outstanding.id }], {
-        nextAttemptAt: addHours(now(), checkoutHours),
-        updatedAt: now(),
-      });
+      await postponeCharge(outstanding);
     }
 
     return createCheckout({
@@ -1863,6 +1908,31 @@ export function createSubscriptions(options: SubscriptionsOptions) {
           }),
       urls: params.urls,
     });
+  }
+
+  /**
+   * No automatic charge while the customer pays the invoice on a payment
+   * page. Fails with BUSY when a charge claimed the invoice since it was read.
+   */
+  async function postponeCharge(invoice: Invoice) {
+    const postponed = await db.update(
+      'invoice',
+      [
+        { field: 'id', value: invoice.id },
+        { field: 'status', value: invoice.status },
+        { field: 'attemptCount', value: invoice.attemptCount },
+        { field: 'nextAttemptAt', value: invoice.nextAttemptAt },
+        { field: 'providerTransactionId', value: null },
+      ],
+      { nextAttemptAt: addHours(now(), checkoutHours), updatedAt: now() },
+    );
+
+    if (!postponed) {
+      throw new SubscriptionError(
+        'BUSY',
+        'A payment of this invoice is still being processed',
+      );
+    }
   }
 
   /** Online payment of an open invoice (one-off, nothing is tokenized). */
@@ -1905,8 +1975,8 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
     const automatic = invoice.collectionMethod === 'charge_automatically';
 
-    // a charge of the saved payment method is still being processed
-    if (automatic && invoice.providerTransactionId) {
+    // a charge of the saved payment method is running or being processed
+    if (invoice.providerTransactionId || isBeingCharged(invoice)) {
       throw new SubscriptionError(
         'BUSY',
         'A payment of this invoice is still being processed',
@@ -1920,10 +1990,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     // the link pays this invoice – no automatic charge meanwhile. Only when
     // the link is created: reopening it must not postpone dunning forever
     if (automatic && invoice.nextAttemptAt !== null) {
-      await db.update('invoice', [{ field: 'id', value: invoice.id }], {
-        nextAttemptAt: addHours(now(), checkoutHours),
-        updatedAt: now(),
-      });
+      await postponeCharge(invoice);
     }
 
     const hosted = await provider.createHostedPayment({
@@ -1938,10 +2005,29 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       failedUrl: params.urls.failedUrl ?? params.urls.cancelUrl,
     });
 
-    await db.update('invoice', [{ field: 'id', value: invoice.id }], {
-      paymentUrl: hosted.url,
-      updatedAt: now(),
-    });
+    const saved = await db.update(
+      'invoice',
+      [
+        { field: 'id', value: invoice.id },
+        { field: 'status', value: invoice.status },
+        { field: 'total', value: invoice.total },
+      ],
+      {
+        paymentUrl: hosted.url,
+        paymentReference: hosted.reference,
+        updatedAt: now(),
+      },
+    );
+
+    // paid, voided or raised by a reminder fee meanwhile
+    if (!saved) {
+      await closePaymentPage(hosted.reference);
+
+      throw new SubscriptionError(
+        'BUSY',
+        'The invoice changed concurrently, try again',
+      );
+    }
 
     return { url: hosted.url };
   }
@@ -1988,10 +2074,23 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     ) {
       const updated = await updateSubscription(subscription, basePatch);
 
+      // `unchanged` is about the plan: what was withdrawn is a change
+      if (
+        subscription.cancelAtPeriodEnd ||
+        subscription.scheduledPlanId !== null ||
+        (subscription.scheduledQuantity ?? null) !== null
+      ) {
+        await emit([{ type: 'subscription.updated', subscription: updated }]);
+      }
+
       return { type: 'unchanged', subscription: updated };
     }
 
-    const { plan, price } = requirePrice(params.planId, params.interval);
+    const { plan, price } = requirePrice(
+      params.planId,
+      params.interval,
+      subscription,
+    );
 
     if (
       subscription.status === 'past_due' ||
@@ -2182,6 +2281,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
             billingAnchor: date,
             currentPeriodStart: periodStart,
             currentPeriodEnd: periodEnd,
+            ...movedPause(subscription, periodEnd),
           }
         : {}),
     };
@@ -2363,10 +2463,20 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         lastError: 'Plan change failed after the charge',
         updatedAt: now(),
       });
-      logger.error(
-        { invoiceId: invoice.id, transactionId: result.transactionId },
-        'subscriptions: charged for a plan change that was not applied – refund it',
+
+      const unexpected: PendingSubscriptionEvent[] = [];
+
+      reportUnexpectedPayment(
+        { ...invoice, status: 'void' },
+        {
+          transactionId: result.transactionId,
+          amount: invoice.total,
+          currency: invoice.currency,
+        },
+        'void',
+        unexpected,
       );
+      await emit(unexpected);
       throw error;
     }
 
@@ -2525,6 +2635,22 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     return updated;
   }
 
+  /**
+   * A scheduled pause when the paid period gets another end: it starts at
+   * the new end, or not at all when it would have resumed before that.
+   */
+  function movedPause(
+    subscription: Subscription,
+    periodEnd: Date,
+  ): Partial<Subscription> {
+    if (!subscription.pauseAt) return {};
+
+    return subscription.resumesAt &&
+      subscription.resumesAt.getTime() <= periodEnd.getTime()
+      ? { pauseAt: null, resumesAt: null }
+      : { pauseAt: periodEnd };
+  }
+
   async function endSubscription(
     subscription: Subscription,
     endedAt: Date = now(),
@@ -2556,67 +2682,79 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         : [];
     const reserved = usage.length > 0 ? await reserveInvoice() : undefined;
 
-    const updated = await setSubscriptionStatus(
-      subscription,
-      LIVE_STATUSES,
-      'canceled',
-      {
-        endedAt,
-        canceledAt: subscription.canceledAt ?? now(),
-        cancelAtPeriodEnd: false,
-        scheduledPlanId: null,
-        scheduledInterval: null,
-        scheduledQuantity: null,
-      },
-      end.unchangedSince,
-    );
+    // in one transaction: an ended subscription is not looked at again, so
+    // its final invoice must not get lost
+    const result = await withTransaction(async (tx) => {
+      const updated = await setSubscriptionStatus(
+        subscription,
+        LIVE_STATUSES,
+        'canceled',
+        {
+          endedAt,
+          canceledAt: subscription.canceledAt ?? now(),
+          cancelAtPeriodEnd: false,
+          scheduledPlanId: null,
+          scheduledInterval: null,
+          scheduledQuantity: null,
+        },
+        end.unchangedSince,
+        tx,
+      );
 
-    if (!updated) return subscription;
+      if (!updated) return null;
 
-    // nothing is owed for periods that will not be served
-    await db.update(
-      'invoice',
-      [
-        { field: 'subscriptionId', value: subscription.id },
-        { field: 'status', value: 'open' },
-        { field: 'periodStart', operator: 'gte', value: endedAt },
-      ],
-      { status: 'void', nextAttemptAt: null, updatedAt: now() },
-    );
+      // nothing is owed for periods that will not be served
+      await tx.update(
+        'invoice',
+        [
+          { field: 'subscriptionId', value: subscription.id },
+          { field: 'status', value: 'open' },
+          { field: 'periodStart', operator: 'gte', value: endedAt },
+        ],
+        { status: 'void', nextAttemptAt: null, updatedAt: now() },
+      );
 
-    // stop dunning of the remaining open invoices. They stay open and owed
-    // (periods that were served): shown as overdue once past their due date,
-    // and `subscribe` refuses a new subscription until they are settled
-    await db.update(
-      'invoice',
-      [
-        { field: 'subscriptionId', value: subscription.id },
-        { field: 'status', value: 'open' },
-      ],
-      { nextAttemptAt: null, updatedAt: now() },
-    );
+      // stop dunning of the remaining open invoices. They stay open and owed
+      // (periods that were served): shown as overdue once past their due
+      // date, and `subscribe` refuses a new subscription until they are
+      // settled
+      await tx.update(
+        'invoice',
+        [
+          { field: 'subscriptionId', value: subscription.id },
+          { field: 'status', value: 'open' },
+        ],
+        { nextAttemptAt: null, updatedAt: now() },
+      );
 
-    // the final invoice: charged (or sent) like any other, although the
-    // subscription has ended
-    const final =
-      customer && usage.length > 0
-        ? await createInvoice(
-            db,
-            {
-              customerId: subscription.customerId,
-              subscriptionId: subscription.id,
-              reason: 'subscription_final',
-              collectionMethod: subscription.collectionMethod,
-              currency: subscription.currency,
-              lines: usage,
-              periodStart: subscription.currentPeriodStart,
-              periodEnd: usageEnd,
-              billingKey: `${subscription.id}:final`,
-              schedule: true,
-            },
-            reserved,
-          )
-        : null;
+      // the final invoice: charged (or sent) like any other, although the
+      // subscription has ended
+      const final =
+        customer && usage.length > 0
+          ? await createInvoice(
+              tx,
+              {
+                customerId: subscription.customerId,
+                subscriptionId: subscription.id,
+                reason: 'subscription_final',
+                collectionMethod: subscription.collectionMethod,
+                currency: subscription.currency,
+                lines: usage,
+                periodStart: subscription.currentPeriodStart,
+                periodEnd: usageEnd,
+                billingKey: `${subscription.id}:final`,
+                schedule: true,
+              },
+              reserved,
+            )
+          : null;
+
+      return { updated, final };
+    });
+
+    if (!result) return subscription;
+
+    const { updated, final } = result;
 
     await emit([
       {
@@ -2672,6 +2810,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
    */
   function isBeingCharged(invoice: Invoice) {
     return (
+      invoice.collectionMethod === 'charge_automatically' &&
       invoice.attemptCount > 0 &&
       invoice.providerTransactionId === null &&
       invoice.lastError === null &&
@@ -2781,6 +2920,8 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     events: PendingSubscriptionEvent[],
     recover = true,
     via: 'provider' | 'manual' = 'provider',
+    /** Settled with another amount (`settlementOf`), only at this total. */
+    settlement?: Partial<Invoice>,
   ) {
     const date = now();
     const paid = await db.update(
@@ -2788,8 +2929,12 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       [
         { field: 'id', value: invoice.id },
         { field: 'status', operator: 'in', value: ['open', 'uncollectible'] },
+        ...(settlement
+          ? [{ field: 'total' as const, value: invoice.total }]
+          : []),
       ],
       {
+        ...settlement,
         status: 'paid',
         paidAt: date,
         nextAttemptAt: null,
@@ -2899,6 +3044,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       billingAnchor: end,
       currentPeriodStart: date,
       currentPeriodEnd: end,
+      ...movedPause(subscription, end),
     };
   }
 
@@ -2912,6 +3058,13 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
     if (!invoice) {
       throw new SubscriptionError('INVOICE_NOT_FOUND', 'Invoice not found');
+    }
+
+    if (invoice.status === 'void') {
+      throw new SubscriptionError(
+        'INVALID_STATE',
+        'This invoice was voided – nothing is owed for it',
+      );
     }
 
     // the first invoice of an unfinished card checkout: marking it paid
@@ -2940,6 +3093,9 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       true,
       'manual',
     );
+
+    // the online payment link of the invoice would collect it a second time
+    if (events.length > 0) await closePaymentPage(invoice.paymentReference);
 
     await emit(events);
 
@@ -3078,6 +3234,8 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
     if (!voided) return null;
 
+    await closePaymentPage(voided.paymentReference);
+
     const events: PendingSubscriptionEvent[] = [];
 
     await recoverIfSettled(voided, events);
@@ -3157,15 +3315,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       refund = {
         id: generateId(),
         amount,
-        // the VAT share of what is left, so all refunds together give back
-        // exactly the invoice's tax
-        tax:
-          amount === refundable
-            ? invoice.tax -
-              (invoice.refunds ?? []).reduce((sum, entry) => sum + entry.tax, 0)
-            : invoice.total === 0
-              ? 0
-              : Math.round((amount * invoice.tax) / invoice.total),
+        tax: refundTax(invoice, amount),
         method: viaProvider ? 'provider' : 'manual',
         providerRefundId: null,
         reason: params.reason?.slice(0, 500) ?? null,
@@ -3245,6 +3395,117 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     await emit([{ type: 'invoice.refunded', invoice: result, refund }]);
 
     return { invoice: result, refund };
+  }
+
+  /**
+   * VAT share of a refund. The last one takes what is left, so all refunds
+   * together give back exactly the invoice's tax.
+   */
+  function refundTax(invoice: Invoice, amount: number) {
+    if (amount === invoice.total - (invoice.refundedTotal ?? 0)) {
+      return (
+        invoice.tax -
+        (invoice.refunds ?? []).reduce((sum, entry) => sum + entry.tax, 0)
+      );
+    }
+
+    return invoice.total === 0
+      ? 0
+      : Math.round((amount * invoice.tax) / invoice.total);
+  }
+
+  /**
+   * A refund or chargeback the provider reports: one made in its dashboard is
+   * recorded like `refundInvoice`; one made by `refundInvoice` is on record
+   * already.
+   */
+  async function applyProviderRefund(
+    invoiceId: string,
+    event: Extract<ProviderEvent, { type: 'payment.refunded' }>,
+    events: PendingSubscriptionEvent[],
+  ) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const invoice = await db.findOne('invoice', [
+        { field: 'id', value: invoiceId },
+      ]);
+
+      // e.g. the second payment of an invoice paid twice: it never counted
+      if (
+        invoice?.status !== 'paid' ||
+        invoice.providerTransactionId !== event.transactionId ||
+        invoice.currency.toUpperCase() !== event.currency.toUpperCase()
+      ) {
+        logger.info(
+          { invoiceId, transactionId: event.transactionId },
+          'subscriptions: refund of a payment that did not settle this invoice',
+        );
+        return;
+      }
+
+      const refunds = invoice.refunds ?? [];
+
+      if (refunds.some((entry) => entry.providerRefundId === event.refundId)) {
+        return;
+      }
+
+      // our own refund: reported before its id was stored, or the provider
+      // answered it with the id of the payment
+      const own = refunds.find(
+        (entry) =>
+          entry.method === 'provider' &&
+          entry.amount === event.amount &&
+          (entry.providerRefundId === null ||
+            entry.providerRefundId === event.transactionId),
+      );
+
+      if (own) {
+        await rewriteRefunds(invoiceId, (current) =>
+          current.map((entry) =>
+            entry.id === own.id
+              ? { ...entry, providerRefundId: event.refundId }
+              : entry,
+          ),
+        );
+        return;
+      }
+
+      const refunded = invoice.refundedTotal ?? 0;
+      const amount = Math.min(event.amount, invoice.total - refunded);
+
+      if (amount <= 0) return;
+
+      const refund: InvoiceRefund = {
+        id: generateId(),
+        amount,
+        tax: refundTax(invoice, amount),
+        method: 'provider',
+        providerRefundId: event.refundId,
+        reason: null,
+        ...(event.chargeback ? { chargeback: true as const } : {}),
+        createdAt: now().toISOString(),
+      };
+      const updated = await db.update(
+        'invoice',
+        [
+          { field: 'id', value: invoice.id },
+          { field: 'status', value: 'paid' },
+          { field: 'refundedTotal', value: invoice.refundedTotal ?? null },
+        ],
+        {
+          refundedTotal: refunded + amount,
+          refunds: [...refunds, refund],
+          updatedAt: now(),
+        },
+      );
+
+      if (updated) {
+        events.push({ type: 'invoice.refunded', invoice: updated, refund });
+        return;
+      }
+    }
+
+    // answered 500: the provider delivers the notification again
+    throw new SubscriptionError('BUSY', 'Invoice is changing, try again');
   }
 
   /** Rewrites the refunds of an invoice (compare-and-set on the total). */
@@ -3440,10 +3701,11 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       }
 
       if (event.type === 'payment.succeeded') {
-        assertAmount(invoice, event);
-        const paid = await markPaid(invoice, event.transactionId, events);
+        await settle(invoice.id, event, events);
+      }
 
-        logUnexpectedPayment(paid, event.transactionId);
+      if (event.type === 'payment.refunded') {
+        await applyProviderRefund(invoice.id, event, events);
       }
 
       if (
@@ -3458,43 +3720,143 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     await emit(events);
   }
 
-  /** A payment that could not settle `invoice` (void / paid already). */
-  function logUnexpectedPayment(invoice: Invoice, transactionId: string) {
-    if (invoice.status === 'void') {
-      logger.error(
-        { invoiceId: invoice.id, transactionId },
-        'subscriptions: payment received for a void invoice – refund it',
-      );
-    } else if (
-      invoice.status === 'paid' &&
-      invoice.providerTransactionId !== transactionId
-    ) {
-      // e.g. paid online while an automatic charge went through, or booked
-      // manually (no transaction id) and paid online as well
-      logger.error(
-        {
-          invoiceId: invoice.id,
-          transactionId,
-          paidWith: invoice.providerTransactionId,
-        },
-        'subscriptions: invoice paid twice – refund the second payment',
-      );
+  /**
+   * How a payment settles the invoice: `{}` when it is the invoice's total.
+   * A payment page opened before a reminder fee was added still asks for the
+   * amount without it: that pays the invoice too, and the fee is dropped.
+   * `null` = another amount or currency.
+   */
+  function settlementOf(
+    invoice: Invoice,
+    event: { amount: number; currency: string },
+  ): Partial<Invoice> | null {
+    const currency = invoice.currency.toUpperCase();
+
+    if (event.currency.toUpperCase() !== currency) return null;
+    if (event.amount === invoice.total) return {};
+
+    const unrounded = invoice.total - (invoice.rounding ?? 0);
+    let lines = invoice.lines;
+    let dropped = 0;
+
+    for (;;) {
+      const last = lines[lines.length - 1];
+
+      if (!last?.reminderFee) return null;
+
+      lines = lines.slice(0, -1);
+      dropped += last.amount;
+
+      const rounding = event.amount - (unrounded - dropped);
+      const matches =
+        rounding === 0 ||
+        // 5-Rappen rounding of the total without the fee
+        (currency === 'CHF' &&
+          event.amount % 5 === 0 &&
+          Math.abs(rounding) <= 2);
+
+      if (!matches) continue;
+
+      return {
+        lines,
+        subtotal: invoice.subtotal - dropped,
+        taxes:
+          invoice.taxes
+            ?.map((entry) =>
+              entry.rateBps === 0
+                ? { ...entry, net: entry.net - dropped }
+                : entry,
+            )
+            .filter((entry) => entry.rateBps !== 0 || entry.net !== 0) ?? null,
+        total: event.amount,
+        rounding,
+      };
     }
   }
 
-  function assertAmount(
-    invoice: Invoice,
-    event: { amount: number; currency: string },
+  /** Books a payment on its invoice, or reports it as unexpected. */
+  async function settle(
+    invoiceId: string,
+    event: Extract<ProviderEvent, { type: 'payment.succeeded' }>,
+    events: PendingSubscriptionEvent[],
   ) {
-    if (
-      event.amount !== invoice.total ||
-      event.currency.toUpperCase() !== invoice.currency.toUpperCase()
-    ) {
-      throw new SubscriptionError(
-        'WEBHOOK_INVALID',
-        `Paid amount ${event.amount} ${event.currency} does not match invoice ${invoice.id}`,
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const invoice = await db.findOne('invoice', [
+        { field: 'id', value: invoiceId },
+      ]);
+
+      if (!invoice) return;
+
+      if (invoice.status === 'paid' || invoice.status === 'void') {
+        // the same payment, reported again
+        if (
+          invoice.status === 'paid' &&
+          invoice.providerTransactionId === event.transactionId
+        ) {
+          return;
+        }
+
+        reportUnexpectedPayment(
+          invoice,
+          event,
+          invoice.status === 'paid' ? 'already_paid' : 'void',
+          events,
+        );
+        return;
+      }
+
+      const settlement = settlementOf(invoice, event);
+
+      if (!settlement) {
+        reportUnexpectedPayment(invoice, event, 'amount_mismatch', events);
+        return;
+      }
+
+      const paid = await markPaid(
+        invoice,
+        event.transactionId,
+        events,
+        true,
+        'provider',
+        settlement,
       );
+
+      if (paid.status === 'paid') return;
+      // changed since it was read (paid, voided, a reminder fee): look again
     }
+
+    // answered 500: the provider delivers the notification again
+    throw new SubscriptionError('BUSY', 'Invoice is changing, try again');
+  }
+
+  /**
+   * Money that arrived and settles nothing: the invoice was paid already
+   * (e.g. online while an automatic charge went through), was voided, or the
+   * amount is another one. Somebody has to look at it (usually: refund it).
+   */
+  function reportUnexpectedPayment(
+    invoice: Invoice,
+    payment: { transactionId: string; amount: number; currency: string },
+    reason: UnexpectedPaymentReason,
+    events: PendingSubscriptionEvent[],
+  ) {
+    logger.error(
+      {
+        invoiceId: invoice.id,
+        transactionId: payment.transactionId,
+        paidWith: invoice.providerTransactionId,
+        reason,
+      },
+      'subscriptions: unexpected payment – check it and refund it',
+    );
+    events.push({
+      type: 'payment.unexpected',
+      invoice,
+      transactionId: payment.transactionId,
+      amount: payment.amount,
+      currency: payment.currency,
+      reason,
+    });
   }
 
   async function applyCheckoutEvent(
@@ -3517,6 +3879,13 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         ],
         { status: 'failed', updatedAt: now() },
       );
+      return;
+    }
+
+    if (event.type === 'payment.refunded') {
+      if (checkout.invoiceId) {
+        await applyProviderRefund(checkout.invoiceId, event, events);
+      }
       return;
     }
 
@@ -3687,17 +4056,16 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
     if (!invoice) return;
 
-    assertAmount(invoice, event);
+    const settles = settlementOf(invoice, event) !== null;
 
-    if (checkout.purpose === 'subscribe' && subscription) {
+    // another amount activates nothing (`settle` reports it)
+    if (settles && checkout.purpose === 'subscribe' && subscription) {
       await activate(subscription, events);
     }
 
-    const paid = await markPaid(invoice, event.transactionId, events);
+    await settle(invoice.id, event, events);
 
-    // e.g. the invoice of a payment method checkout was paid meanwhile
-    logUnexpectedPayment(paid, event.transactionId);
-    await completeCheckout(checkout);
+    if (settles) await completeCheckout(checkout);
   }
 
   async function completeCheckout(checkout: Checkout) {
@@ -4081,14 +4449,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     });
 
     // paused subscriptions whose resume date came
-    const resumingPaused = await db.findMany('subscription', {
-      where: [
-        { field: 'status', value: 'paused' },
-        { field: 'resumesAt', operator: 'lte', value: now() },
-      ],
-      sortBy: { field: 'resumesAt', direction: 'asc' },
-      limit,
-    });
+    const resumingPaused = await findResumable(limit);
 
     const endingWhileOverdue = await db.findMany('subscription', {
       where: [
@@ -4184,6 +4545,64 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     }
 
     return summary;
+  }
+
+  /**
+   * Paused subscriptions whose resume date came. Those that wait for an
+   * overdue invoice are skipped, not counted: they must not fill the batch
+   * and keep the others from resuming.
+   */
+  async function findResumable(limit: number) {
+    const resumable: Subscription[] = [];
+    let after: string | null = null;
+
+    for (;;) {
+      const batch: Subscription[] = await db.findMany('subscription', {
+        where: [
+          { field: 'status', value: 'paused' },
+          { field: 'resumesAt', operator: 'lte', value: now() },
+          ...(after
+            ? [{ field: 'id' as const, operator: 'gt' as const, value: after }]
+            : []),
+        ],
+        sortBy: { field: 'id', direction: 'asc' },
+        limit,
+      });
+      const last = batch[batch.length - 1];
+
+      if (!last) return resumable;
+
+      const unsettled = await db.findMany('invoice', {
+        where: [
+          {
+            field: 'customerId',
+            operator: 'in',
+            value: batch.map((subscription) => subscription.customerId),
+          },
+          { field: 'status', operator: 'in', value: ['open', 'uncollectible'] },
+        ],
+      });
+      const owing = new Set(
+        unsettled
+          .filter(
+            (invoice) =>
+              invoice.status === 'uncollectible' || isOverdue(invoice),
+          )
+          .map((invoice) => invoice.customerId),
+      );
+
+      for (const subscription of batch) {
+        if (owing.has(subscription.customerId)) continue;
+
+        resumable.push(subscription);
+
+        if (resumable.length >= limit) return resumable;
+      }
+
+      if (batch.length < limit) return resumable;
+
+      after = last.id;
+    }
   }
 
   /**
@@ -4528,10 +4947,19 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         attemptCount: step,
         // the payment link was made for the old total: a new one is made
         // for the new total (`payInvoice`)
-        ...(withFee ? { ...withFee, paymentUrl: null } : {}),
+        ...(withFee
+          ? { ...withFee, paymentUrl: null, paymentReference: null }
+          : {}),
+        // the grace days start with the due date – or with this reminder when
+        // it is late (`runDue` did not run): never two steps in a row
         nextAttemptAt: final
           ? null
-          : endOfZurichDay(invoice.dueAt, invoiceGraceDays),
+          : endOfZurichDay(
+              now().getTime() > addDays(invoice.dueAt, 1).getTime()
+                ? now()
+                : invoice.dueAt,
+              invoiceGraceDays,
+            ),
         ...(final && finalAction === 'cancel'
           ? { status: 'uncollectible' as const }
           : {}),
@@ -4540,6 +4968,8 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     );
 
     if (!claimed) return 'skipped';
+
+    if (withFee) await closePaymentPage(invoice.paymentReference);
 
     const events: PendingSubscriptionEvent[] = [
       {
@@ -4588,6 +5018,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
       if (status === 'succeeded') {
         await markPaid(invoice, invoice.providerTransactionId, events);
+        await closePaymentPage(invoice.paymentReference);
         await emit(events);
         return 'paid';
       }
@@ -4668,7 +5099,24 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         };
 
     if (result.status === 'succeeded') {
-      await markPaid(claimed, result.transactionId, events);
+      const paid = await markPaid(claimed, result.transactionId, events);
+
+      // e.g. paid on its payment page while the charge was running
+      if (paid.status !== 'paid') {
+        await settle(
+          invoice.id,
+          {
+            type: 'payment.succeeded',
+            referenceId: `${INVOICE_PREFIX}${invoice.id}_${attempt}`,
+            transactionId: result.transactionId,
+            amount: claimed.total,
+            currency: claimed.currency,
+          },
+          events,
+        );
+      }
+
+      await closePaymentPage(invoice.paymentReference);
       await emit(events);
       return 'paid';
     }

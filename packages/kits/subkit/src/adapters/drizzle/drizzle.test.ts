@@ -159,6 +159,44 @@ describe.skipIf(!url)('drizzleAdapter (postgres)', () => {
     ]);
   });
 
+  it('stores the payment page and resumes paused subscriptions in pages', async () => {
+    for (const externalId of ['p1', 'p2', 'p3']) {
+      await subs.upsertCustomer({ externalId, email: 'a@b.ch', name: 'A' });
+      const result = await subs.subscribe({
+        externalId,
+        planId: 'basic',
+        interval: 'month',
+        collectionMethod: 'send_invoice',
+        urls,
+      });
+      const invoiceId =
+        result.type === 'subscribed' ? result.invoice!.id : 'missing';
+
+      await subs.payInvoice({ externalId, invoiceId, urls });
+      expect(
+        (await subs.getInvoice({ externalId, invoiceId }))?.invoice
+          .paymentReference,
+      ).toBe('gw');
+      await subs.markInvoicePaid({ invoiceId });
+      await subs.pause({
+        externalId,
+        resumesAt: new Date('2026-06-01T08:00:00.000Z'),
+      });
+    }
+
+    clock.now = new Date('2026-05-02T08:00:00.000Z');
+    expect((await subs.runDue()).paused).toBe(3);
+
+    clock.now = new Date('2026-06-02T08:00:00.000Z');
+    // two of them owe an invoice: they wait and do not block the third
+    await client`update billing_invoices set status = 'uncollectible'
+      where customer_id in (
+        select id from billing_subscribers where external_id in ('p1', 'p2')
+      )`;
+    expect(await subs.runDue({ limit: 1 })).toMatchObject({ renewed: 1 });
+    expect((await subs.getOverview('p3')).subscription?.status).toBe('active');
+  });
+
   it('creates one subscription for concurrent subscribes', async () => {
     await subs.upsertCustomer({
       externalId: 'acc_c',

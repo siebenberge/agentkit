@@ -103,6 +103,13 @@ export function renderInvoiceHtml(options: RenderInvoiceOptions): string {
   if (invoice.paidAt) meta.push([t.paidAt, date(invoice.paidAt)]);
 
   const rate = (bps: number) => (bps / 100).toFixed(1);
+  // without VAT (no `tax` option, a seller without a VAT number) neither a
+  // "VAT 0.0 %" line nor a total "excl. VAT"
+  const withoutVat =
+    !seller.vatNumber &&
+    invoice.tax === 0 &&
+    invoice.taxRateBps === 0 &&
+    (invoice.taxes ?? []).every((entry) => entry.rateBps === 0);
   // one VAT line per rate when the lines have several
   const vatRows =
     invoice.taxes && invoice.taxes.length > 1
@@ -197,8 +204,7 @@ export function renderInvoiceHtml(options: RenderInvoiceOptions): string {
     <thead><tr><th>${e(t.description)}</th><th class="num">${e(t.amount)}</th></tr></thead>
     <tbody>${lines}</tbody>
     <tfoot>
-      <tr><td class="muted">${e(t.subtotal)}</td><td class="num">${money(invoice.subtotal)}</td></tr>
-      ${vatRows}
+      ${withoutVat ? '' : `<tr><td class="muted">${e(t.subtotal)}</td><td class="num">${money(invoice.subtotal)}</td></tr>\n      ${vatRows}`}
       ${invoice.rounding ? `<tr><td class="muted">${e(t.rounding)}</td><td class="num">${money(invoice.rounding)}</td></tr>` : ''}
       <tr class="total"><td>${e(t.total)}</td><td class="num">${money(invoice.total)}</td></tr>
       ${refundRows}

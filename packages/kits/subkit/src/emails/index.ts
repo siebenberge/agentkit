@@ -11,7 +11,7 @@ import type { Customer, Invoice, Plan, SubscriptionEvent } from '../types';
 
 export type BillingEmailKind = Exclude<
   keyof Messages['email'],
-  'hello' | 'footer' | 'labels'
+  'hello' | 'footer' | 'labels' | 'unexpectedReasons'
 >;
 
 export type BillingEmailMessage = {
@@ -30,6 +30,9 @@ export type BillingEmailData = {
   invoiceNumber?: string;
   amount?: string;
   date?: string;
+  /** Only `unexpectedPayment`: the provider's transaction and what is wrong. */
+  transactionId?: string;
+  reason?: string;
 };
 
 export type RenderEmailOptions = {
@@ -53,7 +56,11 @@ export function renderBillingEmail(
     invoiceNumber: data.invoiceNumber ?? '',
     amount: data.amount ?? '',
     date: data.date ?? '',
+    transactionId: data.transactionId ?? '',
+    reason: data.reason ?? '',
   };
+  // to you, not to the customer: no greeting and no "you have a subscription"
+  const toOperator = data.kind === 'unexpectedPayment';
   const t = (text: string) => interpolate(text, values);
   const e = escapeHtml;
   const accent = options.accentColor ?? '#111827';
@@ -74,7 +81,7 @@ export function renderBillingEmail(
 <table role="presentation" width="560" cellpadding="0" cellspacing="0" style="max-width:560px;width:100%;background:#ffffff;border-radius:8px;padding:32px">
 <tr><td>
 <h1 style="margin:0 0 24px;font-size:20px;line-height:28px">${e(t(copy.heading))}</h1>
-<p style="margin:0 0 16px;font-size:14px;line-height:24px">${e(t(m.hello))}</p>
+${toOperator ? '' : `<p style="margin:0 0 16px;font-size:14px;line-height:24px">${e(t(m.hello))}</p>`}
 <p style="margin:0 0 24px;font-size:14px;line-height:24px">${e(t(copy.body))}</p>
 ${
   details.length > 0
@@ -89,23 +96,25 @@ ${
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
 <a href="${e(data.ctaUrl)}" style="display:inline-block;background:${e(accent)};color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:6px">${e(t(copy.cta))}</a>
 </td></tr></table>
-<hr style="border:0;border-top:1px solid #e5e7eb;margin:32px 0 16px">
-<p style="margin:0;font-size:12px;line-height:20px;color:#6b7280">${e(t(m.footer))}</p>
+${
+  toOperator
+    ? ''
+    : `<hr style="border:0;border-top:1px solid #e5e7eb;margin:32px 0 16px">
+<p style="margin:0;font-size:12px;line-height:20px;color:#6b7280">${e(t(m.footer))}</p>`
+}
 </td></tr></table>
 <p style="font-size:12px;color:#9ca3af">${e(data.productName)}</p>
 </td></tr></table>
 </body></html>`;
 
   const text = [
-    t(m.hello),
-    '',
+    ...(toOperator ? [] : [t(m.hello), '']),
     t(copy.body),
     '',
     ...details.map(([label, value]) => `${label}: ${value}`),
     '',
     `${t(copy.cta)}: ${data.ctaUrl}`,
-    '',
-    t(m.footer),
+    ...(toOperator ? [] : ['', t(m.footer)]),
   ].join('\n');
 
   return { subject, html, text };
@@ -133,12 +142,24 @@ export type EmailNotifierOptions = Omit<RenderEmailOptions, 'locale'> & {
   };
   /** Per-customer language. */
   locale?: string | ((customer: Customer) => MaybePromise<string>);
+  /**
+   * You: gets an email about payments that settle no invoice
+   * (`payment.unexpected`) – paid twice, voided, another amount. Without it
+   * only `onEvent` and the log tell.
+   */
+  operator?: {
+    email: string;
+    locale?: string;
+    /** Link in the email, e.g. the invoice in your admin. */
+    url: (customer: Customer, invoice: Invoice) => MaybePromise<string>;
+  };
 };
 
 /**
  * `onEvent` handler that emails the customer about their subscription:
  * activation (or trial start), trial ending, new invoice (invoice
- * collection), receipt, refund, failed payment, reminder, scheduled pause, lock and end.
+ * collection), receipt, refund, failed payment, reminder, scheduled pause,
+ * cancellation, lock and end – and you (`operator`) about unexpected payments.
  *
  * ```ts
  * createSubscriptions({ …, onEvent: createEmailNotifier({ productName, send, links }) })
@@ -149,6 +170,31 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
     options.plans?.find((plan) => plan.id === planId)?.name ?? planId;
 
   return async function notify(event: SubscriptionEvent) {
+    if (event.type === 'payment.unexpected') {
+      const { operator } = options;
+
+      if (!operator) return;
+
+      const reasons = getMessages(operator.locale, options.messages).email
+        .unexpectedReasons;
+      const rendered = renderBillingEmail(
+        {
+          kind: 'unexpectedPayment',
+          productName: options.productName,
+          customerName: event.customer.name || event.customer.email,
+          ctaUrl: await operator.url(event.customer, event.invoice),
+          invoiceNumber: event.invoice.number,
+          amount: formatMoney(event.amount, event.currency, operator.locale),
+          transactionId: event.transactionId,
+          reason: reasons[event.reason],
+        },
+        { ...options, locale: operator.locale },
+      );
+
+      await options.send({ to: operator.email, ...rendered });
+      return;
+    }
+
     const locale =
       typeof options.locale === 'function'
         ? await options.locale(event.customer)
@@ -232,6 +278,13 @@ function toEmail(
         ),
       };
 
+    case 'subscription.cancel_scheduled':
+      return {
+        kind: 'cancellationScheduled',
+        planName: format.planName(event.subscription.planId),
+        date: format.date(event.subscription.currentPeriodEnd),
+      };
+
     case 'subscription.canceled':
       return {
         // ended by dunning (`finalAction: 'cancel'`): says why, instead of
@@ -270,6 +323,9 @@ function toEmail(
       };
 
     case 'invoice.refunded':
+      // a chargeback came from the customer's bank, not from you
+      if (event.refund.chargeback) return null;
+
       return {
         kind: 'invoiceRefunded',
         invoice: event.invoice,
