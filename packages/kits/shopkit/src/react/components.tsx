@@ -1247,6 +1247,8 @@ export function OrderStatus(props: OrderStatusProps) {
     );
   }
 
+  const files = order.lines.flatMap((line) => line.downloads ?? []);
+
   const pay = async () => {
     setError(null);
 
@@ -1318,6 +1320,35 @@ export function OrderStatus(props: OrderStatusProps) {
           </li>
         ))}
       </ul>
+
+      {files.length > 0 ? (
+        <section className="sk-section">
+          <h3 className="sk-heading">{t.downloads}</h3>
+          {files.some((file) => file.url) ? (
+            <ul className="sk-list">
+              {files.map((file) =>
+                file.url ? (
+                  <li key={file.url}>
+                    <a className="sk-link" href={file.url} download>
+                      {file.name}
+                    </a>
+                  </li>
+                ) : null,
+              )}
+            </ul>
+          ) : order.status !== 'canceled' &&
+            order.paymentStatus === 'unpaid' ? (
+            <p className="sk-notice">{t.downloadsAfterPayment}</p>
+          ) : null}
+          {order.downloadsUntil && files.some((file) => file.url) ? (
+            <p className="sk-muted">
+              {interpolate(t.downloadsUntil, {
+                date: formatDate(order.downloadsUntil, locale),
+              })}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
 
       <Totals
         totals={order.totals}

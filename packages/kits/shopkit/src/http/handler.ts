@@ -11,7 +11,7 @@ import { resolveLocale } from '../i18n';
 import type { MessageOverrides } from '../i18n';
 import type { PaymentSlip } from '../receipt/payment-slip';
 import { type ReceiptSeller, renderReceiptHtml } from '../receipt/render';
-import type { Address, Cart, Locale, Order } from '../types';
+import type { Address, Cart, Locale, Order, ProductDownload } from '../types';
 import type {
   AddressCheckDto,
   CartDto,
@@ -61,7 +61,10 @@ export type ShopCustomer = {
 export type RateLimitCheck =
   | { route: 'webhook'; request: Request }
   | { route: 'webhook-order'; request: Request; orderId: string }
-  | { route: 'checkout' | 'pay' | 'gift-card' | 'address'; request: Request };
+  | {
+      route: 'checkout' | 'pay' | 'gift-card' | 'address' | 'download';
+      request: Request;
+    };
 
 export type ShopHandlerOptions<C extends ShopCustomer = ShopCustomer> = {
   shop: Shop;
@@ -84,6 +87,15 @@ export type ShopHandlerOptions<C extends ShopCustomer = ShopCustomer> = {
     paymentSlip?: PaymentSlip | null;
     messages?: MessageOverrides;
     accentColor?: string;
+  };
+  /**
+   * Files of digital products at
+   * `GET {basePath}/orders/:id/downloads/:line/:file`: `url` turns a file's
+   * `key` into a short-lived link to your storage (e.g. a presigned S3 / R2
+   * URL), which the route redirects to once the order is paid.
+   */
+  downloads?: {
+    url: (file: ProductDownload, order: Order) => MaybePromise<string>;
   };
   /**
    * Rate limit; refused → 429 `RATE_LIMITED` with `Retry-After`. Keep its
@@ -128,6 +140,8 @@ const CART_HEADER = 'x-cart-token';
  * - `GET  /orders/:id?token=` – own order, or a guest's with its token
  * - `POST /orders/:id/pay?token=` – new payment page for an unpaid order
  * - `GET  /orders/:id/receipt?token=` – printable invoice / receipt (HTML)
+ * - with `downloads`: `GET /orders/:id/downloads/:line/:file?token=` –
+ *   redirect to a file of a paid digital product
  * - with `addressLookup`: `GET /address/localities?q=`,
  *   `GET /address/streets?q=&postalCode=`,
  *   `GET /address/house-numbers?postalCode=&street=&q=`,
@@ -483,6 +497,16 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
           return receiptPage(order, locale);
         }
 
+        if (
+          request.method === 'GET' &&
+          segments[2] === 'downloads' &&
+          segments.length === 5
+        ) {
+          await limit({ route: 'download', request });
+
+          return await download(order, segments[3]!, segments[4]!);
+        }
+
         if (request.method === 'POST' && segments[2] === 'pay') {
           await limit({ route: 'pay', request });
 
@@ -585,11 +609,40 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
     );
   }
 
+  async function download(order: Order, line: string, file: string) {
+    const index = (value: string) =>
+      /^\d{1,3}$/.test(value) ? Number(value) : -1;
+    const found = options.downloads
+      ? shop.orderDownload(order, index(line), index(file))
+      : null;
+
+    if (!found || !options.downloads) throw new HttpError(404, 'NOT_FOUND');
+
+    const location = await options.downloads.url(found, order);
+
+    return new Response(null, {
+      status: 302,
+      headers: {
+        location,
+        'cache-control': 'no-store',
+        // the order token in this URL stays with the shop
+        'referrer-policy': 'no-referrer',
+      },
+    });
+  }
+
+  function downloadUrl(order: Order, line: number, file: number) {
+    return `${basePath}/orders/${encodeURIComponent(order.id)}/downloads/${line}/${file}?token=${encodeURIComponent(order.accessToken)}`;
+  }
+
   function receiptUrl(order: Order) {
     return `${basePath}/orders/${encodeURIComponent(order.id)}/receipt?token=${encodeURIComponent(order.accessToken)}`;
   }
 
   function orderDto(order: Order): OrderDto {
+    const access = shop.downloadAccess(order);
+    const linked = access.available && Boolean(options.downloads);
+
     return {
       id: order.id,
       number: order.number,
@@ -599,7 +652,7 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
       paymentMethod: order.paymentMethod,
       currency: order.currency,
       email: order.email,
-      lines: order.lines.map((line) => ({
+      lines: order.lines.map((line, lineIndex) => ({
         sku: line.sku,
         productName: line.productName,
         variantName: line.variantName,
@@ -609,6 +662,10 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
         discount: line.discount,
         total: line.total,
         taxRateBps: line.taxRateBps,
+        downloads: (line.downloads ?? []).map((file, fileIndex) => ({
+          name: file.name,
+          url: linked ? downloadUrl(order, lineIndex, fileIndex) : null,
+        })),
       })),
       shipping: order.shipping
         ? {
@@ -632,6 +689,7 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
         (order.status === 'pending' || order.status === 'confirmed') &&
         order.amountDue > 0 &&
         shop.settings.paymentMethods.includes('online'),
+      downloadsUntil: iso(access.expiresAt),
       dueAt: iso(order.dueAt),
       paidAt: iso(order.paidAt),
       shippedAt: iso(order.shippedAt),

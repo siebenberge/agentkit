@@ -25,6 +25,13 @@ export type ProductKind = 'physical' | 'digital' | 'gift_card';
 
 export type ProductStatus = 'draft' | 'active' | 'archived';
 
+/**
+ * File a digital product delivers once its order is paid. `key` is your
+ * reference to the file (storage key, path, URL); the handler's
+ * `downloads.url` turns it into a link and customers never see it.
+ */
+export type ProductDownload = { name: string; key: string };
+
 export type Product = {
   id: string;
   /** URL key, unique (`wanderschuh-alpin`). */
@@ -38,6 +45,8 @@ export type Product = {
   /** Image URLs, first one is the main image. */
   images: string[];
   translations: ProductTranslations;
+  /** Digital products: files delivered once the order is paid (0.10). */
+  downloads: ProductDownload[];
   sortOrder: number;
   metadata: Record<string, unknown>;
   createdAt: Date;
@@ -241,6 +250,8 @@ export type OrderLine = {
   total: number;
   taxRateBps: number;
   weightGrams: number;
+  /** Files of a digital product, as they were when the order was placed. */
+  downloads?: ProductDownload[];
 };
 
 export type OrderShipping = {

@@ -210,6 +210,7 @@ export const de = {
     vatGiftCard: 'Gutscheine sind ohne MWST.',
     description: 'Beschreibung',
     images: 'Bilder (eine URL pro Zeile)',
+    downloads: 'Dateien zum Download (eine pro Zeile: Name | Schlüssel)',
     sortOrder: 'Reihenfolge',
     translations: 'Übersetzungen',
     languages: {

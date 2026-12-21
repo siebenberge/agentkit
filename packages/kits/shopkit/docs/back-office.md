@@ -200,7 +200,8 @@ Catalog: list, editor for products and variants, stock.
   type (`physical`, `digital`, `gift_card`), status (`draft`, `active`,
   `archived`), VAT rate (8.1 / 2.6 / 3.8 / 0 % or the shop's default; gift
   cards have none), sort order, description, image URLs (one per line),
-  translations (name and description in de / fr / it / en).
+  translations (name and description in de / fr / it / en); digital
+  products: download files, one per line as `name | key`.
 - Variants: name, SKU, price and struck-through price in CHF, weight in
   grams, options (`Grösse: 42; Farbe: Blau`), «Track stock», «Sell without
   stock» (backorders), archived. A new product is created with its variants and

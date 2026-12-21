@@ -30,6 +30,8 @@ export type ShopErrorCode =
   /** The order is not in a state that allows this action. */
   | 'INVALID_STATE'
   | 'REFUND_TOO_HIGH'
+  /** The order's files cannot be downloaded (unpaid, refunded, expired). */
+  | 'DOWNLOAD_UNAVAILABLE'
   | 'PROVIDER_UNAVAILABLE'
   /** Concurrent change of the same row; try again. */
   | 'BUSY'

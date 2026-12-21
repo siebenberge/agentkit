@@ -97,6 +97,11 @@ export type OrderLineDto = {
   discount: number;
   total: number;
   taxRateBps: number;
+  /**
+   * Files of a digital product. `url` is set once they can be downloaded
+   * (order paid, not expired) and the handler has `downloads`.
+   */
+  downloads: { name: string; url: string | null }[];
 };
 
 export type OrderDto = {
@@ -124,6 +129,8 @@ export type OrderDto = {
   refundedTotal: number;
   /** Unpaid and can be paid online now. */
   payable: boolean;
+  /** Download links stop working then (`downloads.expiresInDays`). */
+  downloadsUntil: string | null;
   dueAt: string | null;
   paidAt: string | null;
   shippedAt: string | null;

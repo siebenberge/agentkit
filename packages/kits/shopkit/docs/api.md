@@ -440,6 +440,26 @@ getOrderWithToken(orderId: string, accessToken: string): Promise<Order | null>
 
 `null` when the token does not match (compared in constant time).
 
+### downloadAccess
+
+```ts
+downloadAccess(order: Order): { available: boolean; expiresAt: Date | null }
+```
+
+Whether the files of the order's digital products can be downloaded now
+(confirmed, `paid` or `partially_refunded`, not past
+`downloads.expiresInDays`). See
+[digital downloads](catalog.md#digital-downloads).
+
+### orderDownload
+
+```ts
+orderDownload(order: Order, lineIndex: number, fileIndex: number): ProductDownload | null
+```
+
+The file (`{ name, key }`), `null` when the order has no such file. Throws
+`DOWNLOAD_UNAVAILABLE` while `downloadAccess(order).available` is false.
+
 ### listOrders
 
 ```ts

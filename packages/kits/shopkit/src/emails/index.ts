@@ -188,6 +188,8 @@ export type EmailNotifierOptions = Omit<RenderEmailOptions, 'locale'> & {
     order: (order: Order) => MaybePromise<string | null>;
     /** Invoice / receipt (defaults to the order page). */
     receipt?: (order: Order) => MaybePromise<string | null>;
+    /** Downloads of digital products (defaults to the order page). */
+    downloads?: (order: Order) => MaybePromise<string | null>;
     /** Shop front page, for gift card emails. */
     shop?: () => MaybePromise<string>;
     /** Order in your back office, for merchant emails. */
@@ -265,7 +267,8 @@ function fulfillmentRows(
 /**
  * `onEvent` handler that emails customers about their orders: confirmation
  * (with the invoice for invoice orders), payment received, shipped / ready
- * for pickup, canceled, refunded, payment reminders and gift card codes.
+ * for pickup, canceled, refunded, payment reminders, gift card codes and
+ * the downloads of digital products.
  * Optionally copies the shop on new orders, late payments and low stock.
  *
  * ```ts
@@ -435,6 +438,46 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
     await options.send({ to, ...rendered });
   }
 
+  /** Once an order with files of digital products is paid. */
+  async function downloadsEmail(event: ShopEvent) {
+    if (event.type !== 'order.paid') return;
+
+    const order = event.order;
+
+    if (!order.lines.some((line) => line.downloads?.length)) return;
+
+    const locale = options.locale ? await options.locale(order) : order.locale;
+    const m = getMessages(locale, options.messages).email;
+    const ctaUrl = options.links.downloads
+      ? await options.links.downloads(order)
+      : await options.links.order(order);
+
+    if (!ctaUrl) return;
+
+    const rendered = renderShopEmail(
+      {
+        copy: m.downloadsReady,
+        shopName: options.shopName,
+        customerName: customerName(order),
+        ctaUrl,
+        details: [[m.labels.order, order.number]],
+        lines: order.lines
+          .filter((line) => line.downloads?.length)
+          .map((line) => ({
+            name: line.variantName
+              ? `${line.productName} – ${line.variantName}`
+              : line.productName,
+            quantity: line.quantity,
+            total: formatMoney(line.total, order.currency, locale),
+          })),
+        values: { orderNumber: order.number },
+      },
+      { ...options, locale },
+    );
+
+    await options.send({ to: order.email, ...rendered });
+  }
+
   async function toMerchant(event: ShopEvent) {
     const merchant = options.merchant;
 
@@ -523,6 +566,7 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
 
   return async function notify(event: ShopEvent) {
     await toCustomer(event);
+    await downloadsEmail(event);
     await toMerchant(event);
   };
 }

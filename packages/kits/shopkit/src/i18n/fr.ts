@@ -35,6 +35,7 @@ export const fr: Messages = {
         'Ce mode de paiement n’est pas disponible pour le moment.',
       ORDER_NOT_FOUND: 'Cette commande est introuvable.',
       INVALID_STATE: 'Ce n’est plus possible pour cette commande.',
+      DOWNLOAD_UNAVAILABLE: 'Ce téléchargement n’est pas (plus) disponible.',
       PROVIDER_UNAVAILABLE:
         'Le prestataire de paiement est momentanément indisponible. Merci de réessayer dans quelques minutes.',
       BUSY: 'Une modification est déjà en cours. Merci de réessayer.',
@@ -128,6 +129,10 @@ export const fr: Messages = {
       deliveryOn: 'Livraison : {{date}}',
       receipt: 'Afficher le justificatif',
       tracking: 'Suivre l’envoi',
+      downloads: 'Téléchargements',
+      downloadsUntil: 'Disponible jusqu’au {{date}}',
+      downloadsAfterPayment:
+        'Tes téléchargements seront disponibles dès réception du paiement.',
       history: 'Mes commandes',
       noOrders: 'Tu n’as encore rien commandé.',
       items: '{{count}} article(s)',
@@ -198,6 +203,12 @@ export const fr: Messages = {
       heading: 'Merci pour ta commande',
       body: 'Nous avons bien reçu ta commande. Tu trouveras la facture avec QR-facture via le lien ci-dessous – merci de la régler d’ici au {{date}}.',
       cta: 'Voir la facture',
+    },
+    downloadsReady: {
+      subject: 'Tes téléchargements – commande {{orderNumber}}',
+      heading: 'Tes téléchargements sont prêts',
+      body: 'Les fichiers de ta commande {{orderNumber}} sont prêts à être téléchargés.',
+      cta: 'Vers les téléchargements',
     },
     orderPaid: {
       subject: 'Paiement reçu – commande {{orderNumber}}',

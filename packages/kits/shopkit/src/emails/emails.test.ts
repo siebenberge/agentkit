@@ -48,6 +48,13 @@ async function setup(merchant = false) {
     kind: 'gift_card',
     variants: [{ sku: 'GC', price: 5_000 }],
   });
+  const ebook = await shop.createProduct({
+    slug: 'routen',
+    name: 'Routen',
+    kind: 'digital',
+    downloads: [{ name: 'Routen.pdf', key: 'pdf/routen.pdf' }],
+    variants: [{ sku: 'PDF', price: 1_000 }],
+  });
 
   async function order(locale: string, variantId = product.variants[0]!.id) {
     const cart = await shop.createCart({ locale });
@@ -69,10 +76,32 @@ async function setup(merchant = false) {
     ).order;
   }
 
-  return { sent, shop, order, events, voucherId: voucher.variants[0]!.id };
+  return {
+    sent,
+    shop,
+    order,
+    events,
+    voucherId: voucher.variants[0]!.id,
+    ebookId: ebook.variants[0]!.id,
+  };
 }
 
 describe('createEmailNotifier', () => {
+  it('sends the downloads once a digital order is paid', async () => {
+    const { sent, shop, order, ebookId } = await setup();
+    const placed = await order('de', ebookId);
+
+    await shop.markPaid({ orderId: placed.id });
+
+    expect(sent.map((email) => email.subject)).toEqual([
+      `Deine Bestellung ${placed.number} bei Rösterei <Bern>`,
+      `Zahlung erhalten – Bestellung ${placed.number}`,
+      `Deine Downloads – Bestellung ${placed.number}`,
+    ]);
+    expect(sent[2]!.text).toContain('2 × Routen');
+    expect(sent[2]!.html).toContain(`https://shop.example/o/${placed.id}`);
+  });
+
   it('confirms invoice orders with the invoice link and escapes text', async () => {
     const { sent, order } = await setup();
     const placed = await order('fr');

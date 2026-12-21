@@ -86,6 +86,7 @@ export const ERROR_DOC_KEYS = [
   'shopkit.HSSOFT_UNMAPPED',
   'shopkit.SWISSPOST_REJECTED',
   'shopkit.SWISSPOST_UNAVAILABLE',
+  'shopkit.DOWNLOAD_UNAVAILABLE',
 ] as const;
 
 export type ErrorDocKey = (typeof ERROR_DOC_KEYS)[number];

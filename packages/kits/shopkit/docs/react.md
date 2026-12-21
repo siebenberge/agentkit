@@ -244,6 +244,9 @@ the payment page returns there with `?checkout=success` (`cancel`, `failed`).
 - Unpaid invoice order: the due date (15.10.2026).
 - Order date, pickup / delivery day with window, lines, totals with gift
   cards and amount due.
+- Digital products with files: «Downloads» with a link per file once the
+  order is paid (and the date the links stop working), before that «Your
+  downloads are available as soon as the payment has arrived.»
 - Buttons: «Track shipment» (with `trackingUrl`), «View receipt»
   (`receiptUrl`, opens the printable invoice / receipt), «Pay now»
   when `payable` (new payment page through `POST /orders/:id/pay`).

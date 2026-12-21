@@ -63,6 +63,7 @@ the App Router (`export const { GET, POST } = …`). Both handlers only use
 | `receipts` | `{ seller, paymentSlip?, messages?, accentColor? }` | – | Enables `GET /orders/:id/receipt` – see [emails-receipts](emails-receipts.md) |
 | `rateLimit` | `(check: RateLimitCheck) => RateLimitDecision \| Promise<…>` | – | See [rate limits](#rate-limits) |
 | `addressLookup` | `AddressLookup \| null` | – | Enables the `/address/*` routes – e.g. `swisspost.addressLookup` ([swisspost](swisspost.md)) |
+| `downloads` | `{ url: (file, order) => string \| Promise<string> }` | – | Enables `GET /orders/:id/downloads/:line/:file`: `url` turns a file's `key` into a short-lived link to your storage (presigned S3 / R2 URL) – see [digital downloads](catalog.md#digital-downloads) |
 | `savePaymentMethod` | `boolean` | `false` | Signed-in customers can save the card / TWINT of their online payment for later orders: `savePaymentMethod` in the cart, a checkbox in `<Checkout>`. Needs a provider with `chargeToken` – see [saved payment methods](cart-checkout.md#saved-payment-methods) |
 | `onError` | `(error, request) => void` | – | Unexpected errors (answered `500 INTERNAL_ERROR`) |
 
@@ -213,14 +214,18 @@ token, for the signed-in customer who owns it. Otherwise
 | `GET /orders/:id?token=` | `OrderDto` |
 | `POST /orders/:id/pay?token=` | `{ url }` – new payment page for an unpaid order (`payOrder`); rate limit route `pay` |
 | `GET /orders/:id/receipt?token=&locale=` | Printable invoice / receipt (HTML; QR-bill for unpaid invoice orders with `paymentSlip`); `404 NOT_FOUND` without `receipts` |
+| `GET /orders/:id/downloads/:line/:file?token=` | `302` to `downloads.url(file, order)` for file `:file` of order line `:line` (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); `403 DOWNLOAD_UNAVAILABLE` until the order is paid and after a full refund or expiry; `404 NOT_FOUND` for an unknown file or without `downloads`; rate limit route `download` |
 
 `OrderDto`: `id`, `number`, `status`, `paymentStatus`, `fulfillmentStatus`,
 `paymentMethod`, `currency`, `email`, `lines` (`sku`, `productName`,
 `variantName`, `kind`, `quantity`, `unitPrice`, `discount`, `total`,
-`taxRateBps`), `shipping` (`name`, `pickup`, `total`), `shippingAddress`,
+`taxRateBps`, `downloads`: `{ name, url }[]` – `url` is set once the files
+can be downloaded and the handler has `downloads`), `shipping` (`name`,
+`pickup`, `total`), `shippingAddress`,
 `billingAddress`, `fulfillmentDate`, `fulfillmentWindow`, `discountCode`,
 `totals`, `giftCardTotal`, `amountDue`, `reminderFee`, `refundedTotal`, `payable` (unpaid
-and can be paid online now), `dueAt`, `paidAt`, `shippedAt`, `carrier`,
+and can be paid online now), `downloadsUntil` (when the download links
+stop working, `downloads.expiresInDays`), `dueAt`, `paidAt`, `shippedAt`, `carrier`,
 `trackingNumber`, `trackingUrl`, `receiptUrl` (contains the token),
 `createdAt`. Dates are ISO strings.
 
@@ -275,6 +280,7 @@ retryAfterSeconds? }` to refuse with `429 RATE_LIMITED` and `Retry-After`.
 | `pay` | Every new payment page of an order | IP, order |
 | `gift-card` | Balance checks, checkouts with gift card codes | IP |
 | `address` | Every address suggestion or check | IP |
+| `download` | Every file download | IP, order |
 
 `RateLimitCheck` is `{ route, request }` (plus `orderId` for
 `webhook-order`). Keep the counters in shared storage (database, Redis) when

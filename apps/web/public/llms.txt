@@ -50,7 +50,7 @@ database table and component – is in `docs/` of the package (also in
   lifecycle emails, printable invoices, Swiss QR-bill, bank reconciliation
   (camt.053 / camt.054), React `<BillingPortal />`.
 - shopkit (`@agentkit.ch/shopkit`, preview): products and variants (physical,
-  digital, gift cards) with translations, stock reserved at checkout, cart for
+  digital with file downloads once paid, gift cards) with translations, stock reserved at checkout, cart for
   guests and signed-in customers, checkout online (TWINT, card) or on invoice
   with QR-bill, VAT per product rate, discount codes, gift cards (sold and
   redeemed), shipping rates (flat, weight tiers, free above, pickup), orders
@@ -95,7 +95,7 @@ database table and component – is in `docs/` of the package (also in
   `createShopAdminHandler({ authorize })`).
   Customers order through their own AI agent: see MCP below
   (`createShopCustomerMcpHandler`).
-  Next: Swiss Post live tariffs and international labels, digital downloads.
+  Next: Swiss Post live tariffs and international labels.
 
 ## Test sites
 

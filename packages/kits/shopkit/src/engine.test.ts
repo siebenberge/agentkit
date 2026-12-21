@@ -2567,3 +2567,93 @@ describe('reminder fees', () => {
     );
   });
 });
+
+describe('digital downloads', () => {
+  const files = [{ name: 'Routen.pdf', key: 'files/routen-2026.pdf' }];
+
+  it('delivers the files of a paid order until they expire', async () => {
+    const { shop, products, variant, readyCart, clock } = await setup({
+      downloads: { expiresInDays: 30 },
+    });
+
+    await shop.updateProduct(products.ebook.id, { downloads: files });
+
+    const cart = await readyCart(
+      [{ variantId: variant(products.ebook), quantity: 1 }],
+      { shippingRateId: null },
+    );
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'invoice',
+    });
+
+    expect(order.lines[0]!.downloads).toEqual(files);
+    expect(shop.downloadAccess(order).available).toBe(false);
+    expect(() => shop.orderDownload(order, 0, 0)).toThrow(
+      expect.objectContaining({ code: 'DOWNLOAD_UNAVAILABLE' }),
+    );
+
+    // a later change of the product leaves the order's files alone
+    await shop.updateProduct(products.ebook.id, { downloads: [] });
+
+    const paid = await shop.markPaid({ orderId: order.id });
+
+    expect(shop.downloadAccess(paid)).toEqual({
+      available: true,
+      expiresAt: new Date(paid.paidAt!.getTime() + 30 * DAY),
+    });
+    expect(shop.orderDownload(paid, 0, 0)).toEqual(files[0]);
+    expect(shop.orderDownload(paid, 0, 1)).toBeNull();
+    expect(shop.orderDownload(paid, 1, 0)).toBeNull();
+
+    clock.now = new Date(paid.paidAt!.getTime() + 31 * DAY);
+    expect(shop.downloadAccess(paid).available).toBe(false);
+  });
+
+  it('takes the files away with a full refund', async () => {
+    const { shop, products, variant, readyCart } = await setup();
+
+    await shop.updateProduct(products.ebook.id, { downloads: files });
+
+    const cart = await readyCart(
+      [{ variantId: variant(products.ebook), quantity: 1 }],
+      { shippingRateId: null },
+    );
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'invoice',
+    });
+    const paid = await shop.markPaid({ orderId: order.id });
+
+    expect(shop.downloadAccess(paid).expiresAt).toBeNull();
+
+    const { order: refunded } = await shop.refundOrder({ orderId: order.id });
+
+    expect(refunded.paymentStatus).toBe('refunded');
+    expect(shop.downloadAccess(refunded).available).toBe(false);
+  });
+
+  it('keeps files to digital products', async () => {
+    const { shop, products } = await setup();
+
+    await expect(
+      shop.updateProduct(products.book.id, { downloads: files }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    await expect(
+      shop.updateProduct(products.ebook.id, {
+        downloads: [{ name: ' ', key: 'x' }],
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+
+    await shop.updateProduct(products.ebook.id, { downloads: files });
+    await expect(
+      shop.updateProduct(products.ebook.id, { kind: 'physical' }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+    expect(() =>
+      createShop({
+        database: memoryAdapter(),
+        downloads: { expiresInDays: 0 },
+      }),
+    ).toThrow('downloads.expiresInDays');
+  });
+});

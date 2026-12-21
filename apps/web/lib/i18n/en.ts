@@ -753,6 +753,11 @@ export const en: Dict = {
           'The refund is more than what is left to refund, or the gift cards of the order were used already.',
         fix: 'Refund at most the amount in the message.',
       },
+      'shopkit.DOWNLOAD_UNAVAILABLE': {
+        cause:
+          'The files of the order are not available: it is not paid yet, canceled, fully refunded, or `downloads.expiresInDays` since the payment have passed.',
+        fix: 'Try again once the order is paid. For an expired order raise `downloads.expiresInDays` or send the file by hand.',
+      },
       'shopkit.DUPLICATE': {
         cause:
           'A product slug, SKU or discount code with this value exists already.',

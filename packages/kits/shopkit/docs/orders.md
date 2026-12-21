@@ -45,7 +45,7 @@ touch the order).
 
 | Field | Description |
 |---|---|
-| `lines` | `OrderLine[]`: `variantId`, `productId`, `kind`, `sku`, `productName`, `variantName`, `quantity`, `unitPrice`, `subtotal`, `discount`, `total`, `taxRateBps`, `weightGrams` |
+| `lines` | `OrderLine[]`: `variantId`, `productId`, `kind`, `sku`, `productName`, `variantName`, `quantity`, `unitPrice`, `subtotal`, `discount`, `total`, `taxRateBps`, `weightGrams`, `downloads?` (files of a digital product) |
 | `shipping` | `{ rateId, name, pickup, amount, discount, total }` or `null` |
 | `itemsSubtotal` | Sum of the line subtotals |
 | `discountTotal` | Line discounts plus a free-shipping discount |
@@ -168,6 +168,14 @@ bank transfer, cash at pickup. It sets `paymentStatus: 'paid'`,
 `paidVia: 'manual'`, `paymentReference`, confirms a pending order and fires
 `order.placed` (for a pending one) and `order.paid`. An order that is paid
 already fails with `INVALID_STATE`.
+
+### Downloads in a paid order
+
+Lines of digital products carry their files (`downloads`, copied from the
+product when the order was placed). Once the order is paid the customer can
+download them until a full refund, a cancellation or
+`downloads.expiresInDays` – see
+[digital downloads](catalog.md#digital-downloads).
 
 ### Gift cards in a paid order
 

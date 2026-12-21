@@ -209,6 +209,7 @@ export const en: AdminMessages = {
     vatGiftCard: 'Gift cards are sold without VAT.',
     description: 'Description',
     images: 'Images (one URL per line)',
+    downloads: 'Download files (one per line: name | key)',
     sortOrder: 'Sort order',
     translations: 'Translations',
     languages: {

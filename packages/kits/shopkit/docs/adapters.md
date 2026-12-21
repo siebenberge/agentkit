@@ -205,6 +205,7 @@ of the fields (`taxRateBps` → `tax_rate_bps`).
 | `description` | text | yes |
 | `tax_rate_bps` | integer | yes |
 | `images`, `translations`, `metadata` | jsonb | |
+| `downloads` | jsonb, default `[]` | Files of a digital product (0.10) |
 | `sort_order` | integer | |
 | `created_at`, `updated_at` | timestamptz | |
 

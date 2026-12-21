@@ -756,6 +756,11 @@ export const it: Dict = {
           'Il rimborso supera l’importo ancora rimborsabile, oppure le carte regalo dell’ordine sono già state usate.',
         fix: 'Rimborsa al massimo l’importo indicato nel messaggio.',
       },
+      'shopkit.DOWNLOAD_UNAVAILABLE': {
+        cause:
+          'I file dell’ordine non sono disponibili: non è ancora pagato, è annullato o rimborsato del tutto, oppure sono passati `downloads.expiresInDays` dal pagamento.',
+        fix: 'Riprova quando l’ordine è pagato. Per un ordine scaduto aumenta `downloads.expiresInDays` o invia il file a mano.',
+      },
       'shopkit.DUPLICATE': {
         cause:
           'Esiste già uno slug di prodotto, uno SKU o un codice sconto con questo valore.',

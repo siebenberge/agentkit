@@ -30,12 +30,14 @@ import type {
   Locale,
   ModelMap,
   Order,
+  OrderLine,
   OrderPaymentMethod,
   OrderRefund,
   OrderStatus,
   PaymentMethod,
   PaymentStatus,
   Product,
+  ProductDownload,
   ProductKind,
   ProductStatus,
   ProductTranslations,
@@ -132,6 +134,13 @@ export type ShopOptions = {
     /** Validity of issued gift cards in days (default: no expiry). */
     validityDays?: number | null;
   };
+  downloads?: {
+    /**
+     * Download links of digital products work this many days after the
+     * payment (default: no expiry).
+     */
+    expiresInDays?: number | null;
+  };
   orders?: {
     /** Order number (default `YYMMDD-XXXXX`). Use a DB sequence for gapless numbers. */
     generateNumber?: (ctx: {
@@ -180,6 +189,8 @@ export type ProductInput = {
   taxRateBps?: number | null;
   images?: string[];
   translations?: ProductTranslations;
+  /** Digital products only: files delivered once the order is paid. */
+  downloads?: ProductDownload[];
   sortOrder?: number;
   metadata?: Record<string, unknown>;
 };
@@ -441,6 +452,14 @@ export function createShop(options: ShopOptions) {
       );
     }
   }
+  const downloadDays = options.downloads?.expiresInDays ?? null;
+
+  if (
+    downloadDays !== null &&
+    (!Number.isSafeInteger(downloadDays) || downloadDays < 1)
+  ) {
+    throw new Error('downloads.expiresInDays: a whole number of days ≥ 1');
+  }
   const checkoutHours = options.checkout?.expiresInHours ?? 24;
   const cartDays = options.cart?.expiresInDays ?? 30;
   const maxQuantity = options.cart?.maxQuantity ?? 99;
@@ -495,6 +514,33 @@ export function createShop(options: ShopOptions) {
 
   function invalid(message: string): never {
     throw new ShopError('INVALID_INPUT', message);
+  }
+
+  /** Validated, trimmed download files; only digital products have any. */
+  function checkDownloads(
+    downloads: ProductDownload[],
+    kind: ProductKind,
+  ): ProductDownload[] {
+    if (!Array.isArray(downloads) || downloads.length > 20) {
+      invalid('downloads: a list of at most 20 files');
+    }
+    if (downloads.length > 0 && kind !== 'digital') {
+      invalid('downloads: only digital products deliver files');
+    }
+
+    return downloads.map((file) => {
+      const name = typeof file?.name === 'string' ? file.name.trim() : '';
+      const key = typeof file?.key === 'string' ? file.key.trim() : '';
+
+      if (!name || name.length > 200) {
+        invalid('downloads: every file needs a name (max. 200)');
+      }
+      if (!key || key.length > 1000) {
+        invalid('downloads: every file needs a key (max. 1000)');
+      }
+
+      return { name, key };
+    });
   }
 
   function checkAmount(value: number, name: string) {
@@ -597,17 +643,20 @@ export function createShop(options: ShopOptions) {
     if (!input.name.trim()) invalid('name is required');
     checkRate(input.taxRateBps);
 
+    const kind = input.kind ?? 'physical';
+    const downloads = checkDownloads(input.downloads ?? [], kind);
     const date = now();
     const product: Product = {
       id: generateId(),
       slug,
       name: input.name.trim(),
       description: input.description ?? null,
-      kind: input.kind ?? 'physical',
+      kind,
       status: input.status ?? 'active',
       taxRateBps: input.taxRateBps ?? null,
       images: input.images ?? [],
       translations: input.translations ?? {},
+      downloads,
       sortOrder: input.sortOrder ?? 0,
       metadata: input.metadata ?? {},
       createdAt: date,
@@ -698,6 +747,20 @@ export function createShop(options: ShopOptions) {
     if (patch.images !== undefined) fields.images = patch.images;
     if (patch.translations !== undefined)
       fields.translations = patch.translations;
+    if (patch.downloads !== undefined || patch.kind !== undefined) {
+      const current = await db.findOne('product', [
+        { field: 'id', value: productId },
+      ]);
+
+      if (!current) {
+        throw new ShopError('PRODUCT_NOT_FOUND', 'Unknown product');
+      }
+
+      fields.downloads = checkDownloads(
+        patch.downloads ?? current.downloads ?? [],
+        patch.kind ?? current.kind,
+      );
+    }
     if (patch.sortOrder !== undefined) fields.sortOrder = patch.sortOrder;
     if (patch.metadata !== undefined) fields.metadata = patch.metadata;
 
@@ -2195,7 +2258,7 @@ export function createShop(options: ShopOptions) {
         paymentMethod,
         currency,
         taxInclusive: pricing.taxInclusive,
-        lines: pricing.lines,
+        lines: await withDownloads(d, pricing.lines),
         shipping: pricing.shipping,
         shippingAddress,
         // a name-only billing address (agents, pickup) defers to a delivery's
@@ -3547,7 +3610,85 @@ export function createShop(options: ShopOptions) {
     }
   }
 
+  /** Order lines of digital products get the product's files. */
+  async function withDownloads(d: StorageAdapter, lines: OrderLine[]) {
+    const ids = [
+      ...new Set(
+        lines
+          .filter((line) => line.kind === 'digital')
+          .map((line) => line.productId),
+      ),
+    ];
+
+    if (ids.length === 0) return lines;
+
+    const products = await d.findMany('product', {
+      where: [{ field: 'id', operator: 'in', value: ids }],
+    });
+    const files = new Map(
+      products.map((product) => [product.id, product.downloads ?? []]),
+    );
+
+    return lines.map((line) => {
+      const downloads =
+        line.kind === 'digital' ? files.get(line.productId) : [];
+
+      return downloads?.length ? { ...line, downloads } : line;
+    });
+  }
+
   // ------------------------------------------------------------ orders
+
+  /**
+   * Whether the files of an order's digital products can be downloaded:
+   * the order is confirmed and paid (a partial refund keeps them), and
+   * `downloads.expiresInDays` since the payment have not passed.
+   */
+  function downloadAccess(order: Order): {
+    available: boolean;
+    expiresAt: Date | null;
+  } {
+    const hasFiles = order.lines.some((line) => line.downloads?.length);
+    const paid =
+      order.status === 'confirmed' &&
+      (order.paymentStatus === 'paid' ||
+        order.paymentStatus === 'partially_refunded');
+    const expiresAt =
+      paid && downloadDays !== null && order.paidAt
+        ? new Date(order.paidAt.getTime() + downloadDays * DAY)
+        : null;
+
+    return {
+      available:
+        hasFiles &&
+        paid &&
+        (expiresAt === null || now().getTime() < expiresAt.getTime()),
+      expiresAt,
+    };
+  }
+
+  /**
+   * File `fileIndex` of order line `lineIndex` (`null` → no such file), if
+   * the customer may download it now (`DOWNLOAD_UNAVAILABLE` otherwise).
+   * Turn its `key` into a link to your storage.
+   */
+  function orderDownload(
+    order: Order,
+    lineIndex: number,
+    fileIndex: number,
+  ): ProductDownload | null {
+    const file = order.lines[lineIndex]?.downloads?.[fileIndex];
+
+    if (!file) return null;
+    if (!downloadAccess(order).available) {
+      throw new ShopError(
+        'DOWNLOAD_UNAVAILABLE',
+        'The download is not available (unpaid, refunded or expired)',
+      );
+    }
+
+    return file;
+  }
 
   async function getOrder(orderId: string) {
     return db.findOne('order', [{ field: 'id', value: orderId }]);
@@ -4391,6 +4532,8 @@ export function createShop(options: ShopOptions) {
     // orders
     getOrder,
     getOrderWithToken,
+    downloadAccess,
+    orderDownload,
     listOrders,
     updateOrderMetadata,
     markPaid,

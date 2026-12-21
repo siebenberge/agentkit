@@ -117,6 +117,8 @@ type ProductDraft = {
   taxRateBps: string;
   description: string;
   images: string;
+  /** Digital products: `name | key` per line. */
+  downloads: string;
   sortOrder: string;
   translations: Record<Locale, { name: string; description: string }>;
 };
@@ -134,6 +136,9 @@ function productDraft(product?: AdminProduct | null): ProductDraft {
         : String(product.taxRateBps),
     description: product?.description ?? '',
     images: (product?.images ?? []).join('\n'),
+    downloads: (product?.downloads ?? [])
+      .map((file) => `${file.name} | ${file.key}`)
+      .join('\n'),
     sortOrder: String(product?.sortOrder ?? 0),
     translations: Object.fromEntries(
       LOCALES.map((locale) => [
@@ -180,6 +185,24 @@ function productInput(draft: ProductDraft): AdminProductInput {
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean),
+    // only digital products deliver files
+    downloads:
+      draft.kind === 'digital'
+        ? draft.downloads
+            .split('\n')
+            .map((line) => line.trim())
+            .filter(Boolean)
+            .map((line) => {
+              const at = line.indexOf('|');
+
+              if (at < 0) invalidInput();
+
+              return {
+                name: line.slice(0, at).trim(),
+                key: line.slice(at + 1).trim(),
+              };
+            })
+        : [],
     sortOrder: parseInteger(draft.sortOrder) ?? 0,
     translations,
   };
@@ -560,6 +583,17 @@ function ProductEditor(props: {
             onChange={(event) => set('images', event.target.value)}
           />
         </Field>
+        {draft.kind === 'digital' ? (
+          <Field label={t.downloads}>
+            <textarea
+              className="sk-input sk-mono"
+              rows={2}
+              placeholder="Routen.pdf | downloads/routen-2026.pdf"
+              value={draft.downloads}
+              onChange={(event) => set('downloads', event.target.value)}
+            />
+          </Field>
+        ) : null}
 
         <details className="sk-details">
           <summary>{t.translations}</summary>
