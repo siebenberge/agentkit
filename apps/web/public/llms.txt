@@ -129,8 +129,9 @@ agentkit is built for the Swiss market first.
   Invoices show the VAT line and the seller's CHE number. shopkit: rate per
   product (8.1 / 2.6 / 3.8 %, `taxRateBps`), shipping split across the rates
   of the goods, gift cards sold without VAT, optional 5-Rappen rounding
-  (`roundToFiveRappen`). Planned for subkit: per-line rates, 5-Rappen
-  rounding.
+  (`roundToFiveRappen`). subkit: rate per plan and per usage charge
+  (`taxRateBps`), VAT per rate on the invoice, optional 5-Rappen rounding
+  (`tax.roundToFiveRappen`).
 - Languages: de, fr, it, en for UI, emails and invoices (`locale: 'de-CH'`).
 - Bank reconciliation: `parseCamt(xml)` reads camt.053 / camt.054 (no
   dependency), `reconcileBankPayments({ payments, reference })` matches them

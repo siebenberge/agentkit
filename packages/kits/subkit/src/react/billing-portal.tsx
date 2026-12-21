@@ -156,7 +156,8 @@ export function BillingPortal(props: BillingPortalProps) {
   const money = (amount: number, currency: string) =>
     formatMoney(amount, currency, locale);
   // what the customer pays: plan prices may be set without VAT
-  const gross = (amount: number) => grossAmount(amount, data.tax);
+  const gross = (amount: number, rateBps?: number) =>
+    grossAmount(amount, data.tax, rateBps);
   const date = (value: string) => formatDate(value, locale);
   const busy = pending !== null;
   const cardAvailable = data.collectionMethods.includes('charge_automatically');
@@ -280,7 +281,7 @@ export function BillingPortal(props: BillingPortalProps) {
                       : subscription.currentPeriodEnd,
                   ),
                   amount: money(
-                    gross(subscription.nextAmount),
+                    gross(subscription.nextAmount, currentPlan?.taxRateBps),
                     subscription.currency,
                   ),
                   interval: t.interval[subscription.interval],
@@ -442,7 +443,10 @@ export function BillingPortal(props: BillingPortalProps) {
                 ) : null}
                 <div className="sb-price">
                   <span className="sb-price-amount">
-                    {money(gross(price?.amount ?? 0), price?.currency ?? 'CHF')}
+                    {money(
+                      gross(price?.amount ?? 0, plan.taxRateBps),
+                      price?.currency ?? 'CHF',
+                    )}
                   </span>
                   <span className="sb-muted">
                     {' '}
@@ -456,7 +460,7 @@ export function BillingPortal(props: BillingPortalProps) {
                     <div className="sb-small sb-muted">
                       {interpolate(t.plans.perMonthEquivalent, {
                         amount: money(
-                          Math.round(gross(price.amount) / 12),
+                          Math.round(gross(price.amount, plan.taxRateBps) / 12),
                           price.currency,
                         ),
                       })}
@@ -879,12 +883,20 @@ function SubscribeDialog(props: {
     ? interpolate(t.subscribeDialog.promotionApplied, {
         name: promotion.name,
         amount: formatMoney(
-          grossAmount(promotion.discountedAmount, props.data.tax),
+          grossAmount(
+            promotion.discountedAmount,
+            props.data.tax,
+            props.plan.taxRateBps,
+          ),
           promotion.price.currency,
           props.locale,
         ),
         price: formatMoney(
-          grossAmount(promotion.price.amount, props.data.tax),
+          grossAmount(
+            promotion.price.amount,
+            props.data.tax,
+            props.plan.taxRateBps,
+          ),
           promotion.price.currency,
           props.locale,
         ),
@@ -912,7 +924,11 @@ function SubscribeDialog(props: {
               {
                 days: props.plan.trialDays ?? 0,
                 amount: formatMoney(
-                  grossAmount(price.amount, props.data.tax),
+                  grossAmount(
+                    price.amount,
+                    props.data.tax,
+                    props.plan.taxRateBps,
+                  ),
                   price.currency,
                   props.locale,
                 ),
@@ -1076,7 +1092,7 @@ function ChangePlanDialog(props: {
   const quantity = subscription.quantity ?? 1;
   const values = {
     amount: formatMoney(
-      grossAmount(price.amount * quantity, props.tax),
+      grossAmount(price.amount * quantity, props.tax, props.plan.taxRateBps),
       price.currency,
       props.locale,
     ),

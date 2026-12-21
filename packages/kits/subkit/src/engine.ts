@@ -12,7 +12,7 @@ import {
   zurichDayKey,
 } from './periods';
 import type { PaymentProvider, ProviderEvent } from './provider';
-import { type TaxConfig, computeTotals, grossAmount } from './tax';
+import { type TaxConfig, computeInvoiceTotals, grossAmount } from './tax';
 import type {
   Address,
   BillingInterval,
@@ -103,6 +103,8 @@ export type UsageCharge = {
   quantity: number;
   /** Price per unit in minor units, tax included or excluded like plan prices. */
   unitAmount: number;
+  /** VAT rate of the charge in basis points; default the plan's rate. */
+  taxRateBps?: number;
 };
 
 export type Logger = {
@@ -311,6 +313,11 @@ function randomCode(length = 8) {
   ).join('');
 }
 
+/** A VAT rate in basis points: 0 to 100 %. */
+function isRateBps(value: number) {
+  return Number.isInteger(value) && value >= 0 && value <= 10_000;
+}
+
 /** Units (seats) of a subscription; `1` for rows written before 0.7. */
 function quantityOf(subscription: Pick<Subscription, 'quantity'>) {
   return subscription.quantity ?? 1;
@@ -386,6 +393,14 @@ export function createSubscriptions(options: SubscriptionsOptions) {
   const couponsById = new Map(coupons.map((coupon) => [coupon.id, coupon]));
 
   for (const coupon of coupons) validateCoupon(coupon, plansById);
+
+  for (const plan of options.plans) {
+    if (plan.taxRateBps !== undefined && !isRateBps(plan.taxRateBps)) {
+      throw new Error(
+        `plan "${plan.id}": taxRateBps must be a whole number from 0 to 10000`,
+      );
+    }
+  }
 
   if (couponsById.size !== coupons.length) {
     throw new Error('coupons: every coupon needs its own id');
@@ -551,8 +566,27 @@ export function createSubscriptions(options: SubscriptionsOptions) {
   ) {
     const date = now();
     const id = reserved?.id ?? generateId();
-    const lineSum = params.lines.reduce((sum, line) => sum + line.amount, 0);
-    const totals = computeTotals(lineSum, options.tax);
+    // each line at its plan's (or usage charge's) rate; stored on the line
+    // only when it differs from the default rate
+    const defaultRate = options.tax?.rateBps ?? 0;
+    const lines = params.lines.map((line) => {
+      const rateBps =
+        line.taxRateBps ??
+        (line.planId ? plansById.get(line.planId)?.taxRateBps : undefined) ??
+        defaultRate;
+
+      return rateBps === defaultRate || !options.tax
+        ? line
+        : { ...line, taxRateBps: rateBps };
+    });
+    const totals = computeInvoiceTotals(
+      lines.map((line) => ({
+        amount: line.amount,
+        rateBps: options.tax ? (line.taxRateBps ?? defaultRate) : 0,
+      })),
+      params.currency,
+      options.tax,
+    );
     const dueAt =
       params.collectionMethod === 'send_invoice'
         ? endOfZurichDay(date, dueDays)
@@ -572,7 +606,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       collectionMethod: params.collectionMethod,
       currency: params.currency,
       ...totals,
-      lines: params.lines,
+      lines,
       billingKey: params.billingKey,
       periodStart: params.periodStart,
       periodEnd: params.periodEnd,
@@ -713,6 +747,12 @@ export function createSubscriptions(options: SubscriptionsOptions) {
           );
         }
 
+        if (charge.taxRateBps !== undefined && !isRateBps(charge.taxRateBps)) {
+          throw new Error(
+            `usage: taxRateBps of "${charge.description}" is not a whole number from 0 to 10000`,
+          );
+        }
+
         const line: InvoiceLine = {
           description: charge.description,
           amount: charge.quantity * charge.unitAmount,
@@ -721,6 +761,9 @@ export function createSubscriptions(options: SubscriptionsOptions) {
             : {}),
           periodStart: ctx.periodStart.toISOString(),
           periodEnd: ctx.periodEnd.toISOString(),
+          ...(charge.taxRateBps === undefined
+            ? {}
+            : { taxRateBps: charge.taxRateBps }),
           usage: true,
           quantity: charge.quantity,
           unitAmount: charge.unitAmount,
@@ -4140,7 +4183,11 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       return false;
     }
 
-    const amount = grossAmount(nextPeriodAmount(marked), options.tax);
+    const amount = grossAmount(
+      nextPeriodAmount(marked),
+      options.tax,
+      plansById.get(marked.planId)?.taxRateBps,
+    );
 
     // nothing to pay at the end (a full discount): nothing to remind of
     if (amount === 0) return false;

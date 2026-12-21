@@ -5,6 +5,7 @@
  *
  * Amounts are integers in the currency's minor unit (Rappen for CHF).
  */
+import type { TaxBreakdown } from './tax';
 
 export type BillingInterval = 'month' | 'year';
 
@@ -58,6 +59,11 @@ export type Plan = {
   prices: Partial<Record<BillingInterval, PlanPrice>>;
   /** Free trial on the first subscription of a customer. */
   trialDays?: number;
+  /**
+   * VAT rate of this plan in basis points (e.g. 260 = 2.6 % reduced rate);
+   * default `tax.rateBps`.
+   */
+  taxRateBps?: number;
   /**
    * Not offered and not purchasable (retired plans); subscriptions on it keep
    * it until they change plan.
@@ -244,6 +250,8 @@ export type InvoiceLine = {
   usage?: true;
   quantity?: number;
   unitAmount?: number;
+  /** VAT rate of the line when it differs from `tax.rateBps` (per-plan or usage rate). */
+  taxRateBps?: number;
 };
 
 export type Invoice = {
@@ -259,8 +267,15 @@ export type Invoice = {
   subtotal: number;
   tax: number;
   total: number;
-  /** Tax rate in basis points (810 = 8.1 %). */
+  /** Tax rate in basis points (810 = 8.1 %) – of the largest amount when lines have several. */
   taxRateBps: number;
+  /**
+   * VAT per rate (`rateBps`, `net`, `tax`); `null` or missing in rows before
+   * 0.9 (one rate: `taxRateBps`).
+   */
+  taxes: TaxBreakdown[] | null;
+  /** 5-Rappen rounding included in `total` (`tax.roundToFiveRappen`); `0` or missing before 0.9. */
+  rounding: number;
   lines: InvoiceLine[];
   /** Unique key that makes invoice creation idempotent. */
   billingKey: string;

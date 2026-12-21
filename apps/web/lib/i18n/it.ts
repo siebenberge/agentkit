@@ -120,7 +120,7 @@ export const it: Dict = {
       },
       {
         title: 'IVA fatta bene',
-        text: 'Prezzi IVA inclusa o esclusa, riga IVA e numero IDI su ogni fattura, Rappen interi invece di numeri in virgola mobile. In shopkit con aliquote per riga (8.1 / 2.6 / 3.8 %) e arrotondamento facoltativo ai 5 centesimi; in subkit in arrivo.',
+        text: 'Prezzi IVA inclusa o esclusa, riga IVA e numero IDI su ogni fattura, Rappen interi invece di numeri in virgola mobile. Aliquote per riga (8.1 / 2.6 / 3.8 %) – per prodotto in shopkit, per piano in subkit – e arrotondamento facoltativo ai 5 centesimi.',
         status: 'live',
       },
       {

@@ -10,6 +10,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 
+import type { TaxBreakdown } from '../../tax';
 import type {
   Address,
   BillingInterval,
@@ -146,6 +147,8 @@ export const billing_invoices = pgTable(
     tax: integer('tax').notNull(),
     total: integer('total').notNull(),
     taxRateBps: integer('tax_rate_bps').notNull(),
+    taxes: jsonb('taxes').$type<TaxBreakdown[]>(),
+    rounding: integer('rounding').notNull().default(0),
     lines: jsonb('lines').$type<InvoiceLine[]>().notNull(),
     billingKey: text('billing_key').notNull(),
     periodStart: timestamptz('period_start').notNull(),

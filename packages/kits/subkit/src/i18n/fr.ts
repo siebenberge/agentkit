@@ -326,6 +326,8 @@ export const fr: Messages = {
     amount: 'Montant',
     subtotal: 'Total hors TVA',
     vat: 'TVA {{rate}} %',
+    vatOn: 'TVA {{rate}} % sur {{net}}',
+    rounding: 'Arrondi',
     total: 'Total',
     refunded: 'Remboursé le {{date}}',
     balance: 'Total après remboursement',

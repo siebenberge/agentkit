@@ -184,6 +184,7 @@ async function create(page: string) {
     tax: {
       rateBps: Number(config['tax.rateBps']),
       inclusive: config['tax.inclusive'] !== false,
+      roundToFiveRappen: config['tax.roundToFiveRappen'] === true,
     },
     now: sandbox.now,
     invoices: { dueDays: Math.max(1, num(config['invoices.dueDays']!, 30)) },
