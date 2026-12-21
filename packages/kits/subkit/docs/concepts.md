@@ -347,7 +347,7 @@ outstanding card invoices at once.
 With `dunning.reminderFees` each step adds its fee to the invoice (a line
 without VAT); `invoice.total` in the event already contains it.
 
-There are two steps; reminder levels with fees are planned.
+There are two steps.
 
 ### Recovery and unlocking
 

@@ -318,7 +318,9 @@ With `reminderFees` each reminder of a `send_invoice` invoice adds its fee
 as a line (`reminderFee: true`, `taxRateBps: 0` – a fee is no supply, so no
 VAT) and raises `total`: the reminder email, the QR-bill and the bank
 reconciliation ask for the new amount. A payment of the old amount is
-reported as `underpaid`. Card invoices get no fees.
+reported as `underpaid`. The other lines keep the VAT they were invoiced
+with, and the invoice's payment link is dropped – `payInvoice` makes a new
+one for the new total. Card invoices get no fees.
 
 `finalAction: 'cancel'` writes the invoice off (`uncollectible`) and ends
 the subscription (`subscription.canceled` with `reason: 'unpaid'`). The
