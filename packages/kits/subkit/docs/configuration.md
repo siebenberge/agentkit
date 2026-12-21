@@ -304,6 +304,8 @@ invoices: {
 | `retryDays` | `number[]` | `[1, 3, 5]` | Card: days from a failed charge to the next attempt. One attempt more than entries |
 | `invoiceGraceDays` | `number` | `14` | Invoice: days after the due date until the plan locks |
 | `finalAction` | `'unpaid' \| 'cancel'` | `'unpaid'` | When dunning is over: lock the plan until paid, or end the subscription |
+| `reminderFees` | `number[]` | `[]` | Invoice: fee per reminder in minor units, without VAT – `[0, 2000]` = first reminder free, CHF 20.00 with the final one |
+| `reminderFeeText` | `(level: number) => string` | `Reminder fee (level 2)` | Text of the fee line |
 
 With the defaults a card renewal on 15.10.2026 is charged on 15.10. (the
 subscription goes `past_due` on the first failure), retried on 16.10.,
@@ -311,6 +313,14 @@ subscription goes `past_due` on the first failure), retried on 16.10.,
 `unpaid`. An invoice of 15.10.2026 is due on 14.11.2026; the first `runDue()`
 after that day sends the reminder (`past_due`), the first one after
 28.11.2026 locks the plan.
+
+With `reminderFees` each reminder of a `send_invoice` invoice adds its fee
+as a line (`reminderFee: true`, `taxRateBps: 0` – a fee is no supply, so no
+VAT) and raises `total`: the reminder email, the QR-bill and the bank
+reconciliation ask for the new amount. A payment of the old amount is
+reported as `underpaid`. The other lines keep the VAT they were invoiced
+with, and the invoice's payment link is dropped – `payInvoice` makes a new
+one for the new total. Card invoices get no fees.
 
 `finalAction: 'cancel'` writes the invoice off (`uncollectible`) and ends
 the subscription (`subscription.canceled` with `reason: 'unpaid'`). The

@@ -625,6 +625,7 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
       totals: totalsDto(order),
       giftCardTotal: order.giftCardTotal,
       amountDue: order.amountDue,
+      reminderFee: order.reminderFee ?? 0,
       refundedTotal: order.refundedTotal,
       payable:
         order.paymentStatus === 'unpaid' &&

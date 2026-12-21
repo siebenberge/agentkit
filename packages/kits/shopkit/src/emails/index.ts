@@ -355,7 +355,21 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
         kind = 'paymentReminder';
         link = 'receipt';
         values.date = order.dueAt ? date(order.dueAt) : '';
-        details = [orderRow, [m.labels.amountDue, money(order.amountDue)]];
+        details = [
+          orderRow,
+          ...((order.reminderFee ?? 0) > 0
+            ? [
+                [m.labels.reminderFee, money(order.reminderFee)] as [
+                  string,
+                  string,
+                ],
+              ]
+            : []),
+          [
+            m.labels.amountDue,
+            money(order.amountDue + (order.reminderFee ?? 0)),
+          ],
+        ];
         break;
 
       default:

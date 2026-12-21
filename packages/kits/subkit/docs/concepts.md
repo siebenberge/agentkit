@@ -346,7 +346,10 @@ outstanding card invoices at once.
    `invoice.overdue` (`final: true`), the subscription goes `unpaid` – or is
    canceled with `finalAction: 'cancel'`.
 
-There are two steps; reminder levels with fees are planned.
+With `dunning.reminderFees` each step adds its fee to the invoice (a line
+without VAT); `invoice.total` in the event already contains it.
+
+There are two steps.
 
 ### Recovery and unlocking
 

@@ -203,6 +203,9 @@ A `send_invoice` invoice was not paid in time:
   subscription goes `unpaid` or is canceled (`invoice.status` is
   `uncollectible` with `finalAction: 'cancel'`).
 
+With `dunning.reminderFees` the invoice in the event already carries the
+fee of this reminder (a `reminderFee` line, higher `total`).
+
 With `finalAction: 'cancel'` the notifier skips the final failure and
 overdue emails – the `subscription.canceled` email with
 `reason: 'unpaid'` explains it.

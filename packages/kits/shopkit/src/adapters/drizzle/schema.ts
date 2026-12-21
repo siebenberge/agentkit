@@ -218,6 +218,7 @@ export const shop_orders = pgTable(
     expiresAt: timestamptz('expires_at'),
     dueAt: timestamptz('due_at'),
     remindersSent: integer('reminders_sent').notNull(),
+    reminderFee: integer('reminder_fee').notNull().default(0),
     nextReminderAt: timestamptz('next_reminder_at'),
     paidAt: timestamptz('paid_at'),
     canceledAt: timestamptz('canceled_at'),

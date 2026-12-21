@@ -337,7 +337,7 @@ export const it: Dict = {
           },
           {
             title: 'Promemoria e nuovi tentativi',
-            text: 'Termini di pagamento, nuovi tentativi automatici ed e-mail di promemoria. I livelli di sollecito con spese arrivano prossimamente.',
+            text: 'Termini di pagamento, nuovi tentativi automatici ed e-mail di promemoria, con spese di sollecito se lo desideri.',
           },
           {
             title: 'Diritti di accesso e limiti',

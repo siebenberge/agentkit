@@ -98,6 +98,7 @@ function order(overrides: Partial<Order> = {}): Order {
     expiresAt: null,
     dueAt: new Date('2026-11-14T08:00:00.000Z'),
     remindersSent: 0,
+    reminderFee: 0,
     nextReminderAt: null,
     paidAt: null,
     canceledAt: null,
@@ -141,6 +142,18 @@ describe('renderReceiptHtml', () => {
     expect(html).toContain(
       swissPaymentReference('261015-AB12C', 'CH4431999123000889012'),
     );
+  });
+
+  it('adds reminder fees to the amount due and the QR-bill', () => {
+    const html = renderReceiptHtml({
+      order: order({ reminderFee: 2_000 }),
+      seller: { name: 'Wanderladen GmbH' },
+      paymentSlip: slip,
+    });
+
+    expect(html).toContain('Mahngebühr');
+    // 198.00 + 20.00
+    expect(html).toMatch(/Zu bezahlen[\s\S]*218\.00/);
   });
 
   it('renders a paid order as receipt without slip, in its language', () => {

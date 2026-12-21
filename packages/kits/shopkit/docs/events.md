@@ -124,8 +124,8 @@ new `refunds`, `refundedTotal` and `paymentStatus`. From `refundOrder`.
 `{ type: 'order.payment_reminder'; order: Order; level: number }`. An
 invoice order is past its due date and still unpaid; `level` is 1 for the
 first reminder (after `invoice.reminderDays[0]` days), 2 for the second …
-The order already has `remindersSent: level` and the next
-`nextReminderAt`. From `runDue()`.
+The order already has `remindersSent: level`, the next `nextReminderAt`
+and the fee of this level in `reminderFee`. From `runDue()`.
 
 ### order.late_payment
 

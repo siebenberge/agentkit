@@ -3800,3 +3800,113 @@ describe('VAT rates and rounding', () => {
     ).toThrow(/taxRateBps/);
   });
 });
+
+describe('reminder fees', () => {
+  it('adds a fee without VAT to the invoice with each reminder', async () => {
+    const ctx = setup({ dunning: { reminderFees: [500, 2000] } });
+
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+    const invoiceId =
+      result.type === 'subscribed' ? result.invoice!.id : 'missing';
+    const stored = () =>
+      ctx.database.tables.invoice.find((invoice) => invoice.id === invoiceId)!;
+
+    ctx.advance(31);
+    await ctx.subs.runDue();
+
+    expect(stored()).toMatchObject({ total: 1500, tax: 75, attemptCount: 1 });
+    expect(stored().lines.at(-1)).toMatchObject({
+      description: 'Reminder fee (level 1)',
+      amount: 500,
+      taxRateBps: 0,
+      reminderFee: true,
+    });
+    const overdue = ctx.events.find(
+      (event) => event.type === 'invoice.overdue',
+    );
+
+    expect(overdue && 'invoice' in overdue && overdue.invoice.total).toBe(1500);
+
+    ctx.advance(14);
+    await ctx.subs.runDue();
+
+    expect(stored()).toMatchObject({ total: 3500, tax: 75, attemptCount: 2 });
+    expect(stored().taxes).toEqual([
+      { rateBps: 810, net: 925, tax: 75 },
+      { rateBps: 0, net: 2500, tax: 0 },
+    ]);
+
+    // paid with the fees: the plan unlocks
+    await ctx.subs.markInvoicePaid({ invoiceId });
+    expect((await ctx.subs.getOverview('acc_1')).subscription?.status).toBe(
+      'active',
+    );
+  });
+
+  it('keeps the issued VAT and makes a new payment link for the new total', async () => {
+    const ctx = setup({ dunning: { reminderFees: [500] } });
+
+    await ctx.subs.upsertCustomer({
+      externalId: 'acc_1',
+      email: 'a@b.ch',
+      name: 'A',
+    });
+    const result = await ctx.subs.subscribe({
+      externalId: 'acc_1',
+      planId: 'basic',
+      interval: 'month',
+      collectionMethod: 'send_invoice',
+      urls,
+    });
+    const invoiceId =
+      result.type === 'subscribed' ? result.invoice!.id : 'missing';
+
+    await ctx.subs.payInvoice({ externalId: 'acc_1', invoiceId, urls });
+    expect(ctx.hosted.at(-1)?.amount).toBe(1000);
+
+    // the VAT rate changes after the invoice was issued
+    const later = createSubscriptions({
+      database: ctx.database,
+      provider: ctx.provider,
+      plans,
+      defaultPlanId: 'free',
+      tax: { rateBps: 260, inclusive: false },
+      dunning: { reminderFees: [500] },
+      now: () => new Date(ctx.clock.now),
+    });
+
+    ctx.advance(31);
+    await later.runDue();
+
+    const stored = ctx.database.tables.invoice.find(
+      (invoice) => invoice.id === invoiceId,
+    )!;
+
+    expect(stored).toMatchObject({
+      subtotal: 1425,
+      tax: 75,
+      total: 1500,
+      paymentUrl: null,
+    });
+
+    await later.payInvoice({ externalId: 'acc_1', invoiceId, urls });
+    expect(ctx.hosted.at(-1)?.amount).toBe(1500);
+  });
+
+  it('refuses a fee that is not a whole number', () => {
+    expect(() => setup({ dunning: { reminderFees: [12.5] } })).toThrow(
+      /reminderFees/,
+    );
+  });
+});

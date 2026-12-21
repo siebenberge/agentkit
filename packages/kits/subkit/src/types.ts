@@ -252,6 +252,8 @@ export type InvoiceLine = {
   unitAmount?: number;
   /** VAT rate of the line when it differs from `tax.rateBps` (per-plan or usage rate). */
   taxRateBps?: number;
+  /** Set on a reminder fee (`dunning.reminderFees`). */
+  reminderFee?: true;
 };
 
 export type Invoice = {

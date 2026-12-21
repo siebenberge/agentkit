@@ -219,7 +219,7 @@ token, for the signed-in customer who owns it. Otherwise
 `variantName`, `kind`, `quantity`, `unitPrice`, `discount`, `total`,
 `taxRateBps`), `shipping` (`name`, `pickup`, `total`), `shippingAddress`,
 `billingAddress`, `fulfillmentDate`, `fulfillmentWindow`, `discountCode`,
-`totals`, `giftCardTotal`, `amountDue`, `refundedTotal`, `payable` (unpaid
+`totals`, `giftCardTotal`, `amountDue`, `reminderFee`, `refundedTotal`, `payable` (unpaid
 and can be paid online now), `dueAt`, `paidAt`, `shippedAt`, `carrier`,
 `trackingNumber`, `trackingUrl`, `receiptUrl` (contains the token),
 `createdAt`. Dates are ISO strings.
