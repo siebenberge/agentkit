@@ -40,6 +40,7 @@ onEvent: async (event: SubscriptionEvent) => {
 | `subscription.canceled` | `subscription`, `reason?: 'unpaid'` | `subscriptionCanceled` / `subscriptionCanceledUnpaid` |
 | `invoice.created` | `invoice` | `invoiceCreated` (only `send_invoice`) |
 | `invoice.paid` | `invoice` | `paymentSucceeded` |
+| `invoice.refunded` | `invoice`, `refund` | `invoiceRefunded` |
 | `invoice.payment_failed` | `invoice`, `error`, `final` | `paymentFailed` / `paymentFailedFinal` |
 | `invoice.overdue` | `invoice`, `final` | `invoiceOverdue` / `invoiceOverdueFinal` |
 | `payment_method.updated` | `paymentMethod` | – |
@@ -147,6 +148,13 @@ went through, an online payment link, `markInvoicePaid()` or
 `reconcileBankPayments()` – or it had nothing to pay (100 % coupon). `invoice.paidAt` and `providerTransactionId` are
 set. Fires once per invoice. May be followed by `subscription.updated` when
 it settled the last overdue invoice.
+
+### `invoice.refunded`
+
+`refundInvoice()` paid (part of) a paid invoice back. `refund` is the new
+`InvoiceRefund` (`amount`, `tax`, `method`, `providerRefundId`, `reason`,
+`createdAt`); `invoice.refundedTotal` is what went back so far. Not fired
+when the provider refused the refund.
 
 ### `invoice.payment_failed`
 

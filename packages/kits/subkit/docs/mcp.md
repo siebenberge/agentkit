@@ -72,6 +72,7 @@ cancel immediately.'`.
 | `switch_to_invoice` | `externalId` | no | idempotent |
 | `mark_invoice_paid` | `invoiceId`, `transactionId?` | no | idempotent |
 | `void_invoice` | `invoiceId` | no | destructive, idempotent |
+| `refund_invoice` | `invoiceId`, `amount?`, `reason?`, `manual?` | no | destructive |
 | `list_coupons` | – | yes | |
 | `list_promotion_codes` | `couponId?`, `email?` | yes | |
 | `create_promotion_code` | `couponId`, `code?`, `email?`, `maxRedemptions?`, `expiresAt?` | no | |
@@ -144,6 +145,13 @@ receipt email goes out, a paused plan unlocks. Returns `{ invoice }`.
 Input: `invoiceId`. Cancels an open or written-off invoice; cannot be
 undone. Returns `{ invoice }`, or `{ invoice: null, note }` when there is no
 open or written-off invoice with that id.
+
+### `refund_invoice`
+
+Input: `invoiceId`, `amount` (minor units, tax included; default the rest),
+`reason`, `manual`. Runs `refundInvoice()`: through the provider when the
+invoice was paid there, else recorded for a transfer you make yourself.
+Cannot be undone. Returns `{ invoice, refund }`.
 
 ### `list_coupons`
 

@@ -52,6 +52,8 @@ export type BillingInvoiceDto = {
   status: InvoiceStatus;
   collectionMethod: CollectionMethod;
   total: number;
+  /** Paid back of `total` so far (`refundInvoice`). */
+  refundedTotal: number;
   currency: string;
   periodStart: string;
   periodEnd: string;

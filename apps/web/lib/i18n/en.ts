@@ -642,6 +642,11 @@ export const en: Dict = {
         cause: '`createPromotionCode` with a code that exists already.',
         fix: 'Choose another code, or leave out `code` to have one generated.',
       },
+      'subkit.REFUND_TOO_HIGH': {
+        cause:
+          '`refundInvoice` with an amount higher than what is not refunded yet of the invoice.',
+        fix: 'Refund at most the amount in the message, or leave out `amount` to refund all the rest.',
+      },
       'shopkit.PRODUCT_NOT_FOUND': {
         cause: 'No product with this id or slug.',
         fix: 'Check id or slug. Archived products are only in the back office.',

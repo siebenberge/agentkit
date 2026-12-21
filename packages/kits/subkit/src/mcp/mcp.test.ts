@@ -170,6 +170,7 @@ describe('createSubscriptionsMcpHandler', () => {
       'switch_to_invoice',
       'mark_invoice_paid',
       'void_invoice',
+      'refund_invoice',
       'list_coupons',
       'list_promotion_codes',
       'create_promotion_code',

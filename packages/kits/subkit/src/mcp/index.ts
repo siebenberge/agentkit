@@ -44,7 +44,7 @@ const INTERVALS: BillingInterval[] = ['month', 'year'];
 const INSTRUCTIONS = `Billing of this app (subkit): plans, subscriptions and invoices of its customers.
 - A customer is identified by externalId, the app's own id of the billed entity (user, team, club). Use find_customers to get it from an email.
 - Amounts are in minor units (Rappen/cents): 1900 = CHF 19.00. Dates are ISO 8601.
-- Look before you change: read get_billing first, and confirm plan changes, cancellations and voided invoices with the user.
+- Look before you change: read get_billing first, and confirm plan changes, cancellations, voided invoices and refunds with the user.
 - Errors carry a code and a docs link with cause and fix.`;
 
 /**
@@ -55,7 +55,7 @@ const INSTRUCTIONS = `Billing of this app (subkit): plans, subscriptions and inv
  *
  * Tools: list_plans, find_customers, get_billing, get_invoice, change_plan,
  * cancel_subscription, resume_subscription, switch_to_invoice,
- * mark_invoice_paid, void_invoice, list_coupons, list_promotion_codes,
+ * mark_invoice_paid, void_invoice, refund_invoice, list_coupons, list_promotion_codes,
  * create_promotion_code, deactivate_promotion_code.
  */
 export function createSubscriptionsMcpHandler(
@@ -327,6 +327,51 @@ export function subscriptionTools(subscriptions: Subscriptions): McpTool[] {
               note: 'No open or written-off invoice with this id',
             };
       },
+    },
+    {
+      name: 'refund_invoice',
+      title: 'Refund invoice',
+      description:
+        'Pay (part of) a paid invoice back, tax included: through the payment provider when it was paid there, else recorded for a bank transfer you make yourself. Default: everything not refunded yet. The subscription is not touched (cancel_subscription for that). Cannot be undone. Confirm amount and reason with the user first.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          invoiceId: { type: 'string' },
+          amount: {
+            type: 'integer',
+            minimum: 1,
+            description:
+              'Minor units, tax included. Omit for the full remaining amount.',
+          },
+          reason: {
+            type: 'string',
+            description: 'Kept with the refund (optional).',
+          },
+          manual: {
+            type: 'boolean',
+            description:
+              'Only record it, the money goes back outside the provider.',
+          },
+        },
+        required: ['invoiceId'],
+        additionalProperties: false,
+      },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+      },
+      run: async (args) =>
+        subscriptions.refundInvoice({
+          invoiceId: requiredString(args, 'invoiceId'),
+          amount:
+            optionalInteger(args, 'amount', {
+              min: 1,
+              max: Number.MAX_SAFE_INTEGER,
+            }) ?? undefined,
+          reason: optionalString(args, 'reason'),
+          manual: optionalBoolean(args, 'manual') ?? undefined,
+        }),
     },
     {
       name: 'list_coupons',

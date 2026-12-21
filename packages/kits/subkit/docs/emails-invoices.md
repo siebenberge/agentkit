@@ -52,6 +52,7 @@ log like any `onEvent` error – they do not undo the billing change.
 | `trialEnding` | `subscription.trial_will_end` | billing |
 | `invoiceCreated` | `invoice.created` of an open `send_invoice` invoice | invoice |
 | `paymentSucceeded` | `invoice.paid` (receipt) | invoice |
+| `invoiceRefunded` | `invoice.refunded` (amount and date of the refund) | invoice |
 | `paymentFailed` | `invoice.payment_failed`, `final: false` | billing |
 | `paymentFailedFinal` | `invoice.payment_failed`, `final: true` | billing |
 | `invoiceOverdue` | `invoice.overdue`, `final: false` | invoice |
@@ -131,7 +132,9 @@ const html = renderInvoiceHtml({
 | `accentColor` | `string` | `#111827` | Title color |
 
 The page shows the lines, net total, VAT with its rate and the total,
-service period, due date (open) or paid date, and a status badge. The
+service period, due date (open) or paid date, and a status badge. Refunds
+(`refundInvoice()`) follow the total, each with its date, then the total
+after refunds; the badge says refunded or partially refunded. The
 payment slip and a bank transfer note (account and reference) are added
 only to open `send_invoice` invoices – card invoices are collected by the
 card. A slip that cannot render (e.g. an address it cannot hold) is left

@@ -458,6 +458,43 @@ Lifts `past_due` / `unpaid` like a payment. `null` when there is no such
 invoice in these statuses. Event: `subscription.updated` when the
 subscription recovered.
 
+### `refundInvoice()`
+
+```ts
+refundInvoice(params: {
+  invoiceId: string;
+  amount?: number;          // tax included; default: everything not refunded yet
+  reason?: string | null;   // kept with the refund (up to 500 characters)
+  manual?: boolean;         // only record it, the money goes back outside the provider
+}): Promise<{ invoice: Invoice; refund: InvoiceRefund }>
+```
+
+Pays (part of) a `paid` invoice back – the credit note to it. When the
+invoice was paid through the provider (`paidVia: 'provider'`) and the
+provider has `refund()`, the money goes back through it
+(`method: 'provider'`, `providerRefundId`). Otherwise – a bank payment,
+`markInvoicePaid()` (also with a `transactionId`), a provider without
+`refund()` or `manual: true` – the refund is only recorded
+(`method: 'manual'`) and you pay it back yourself.
+
+The invoice stays `paid`; `refundedTotal` and `refunds` say what went back.
+Each refund carries its VAT share (`tax`) at the invoice's rate; the
+refund of the rest takes the tax that is left, so all refunds together give
+back exactly the invoice's tax. Several partial refunds are fine, never
+more than `total` (compare-and-set on `refundedTotal`). The subscription is
+not touched: cancel it separately (`cancel()`).
+
+When the provider refuses, the record is taken back and
+`PROVIDER_UNAVAILABLE` is thrown – nothing was paid back. When the refund
+may have gone through (timeout, 5xx – the provider's error says
+`outcomeUnknown`), it stays recorded without a `providerRefundId` and
+`PROVIDER_UNAVAILABLE` is thrown: check in the provider's dashboard and pay
+it back by hand if it did not go through – never refund it again.
+
+Errors: `INVOICE_NOT_FOUND`, `INVALID_STATE` (not paid, or `amount` not a
+positive whole number), `REFUND_TOO_HIGH`, `PROVIDER_UNAVAILABLE`, `BUSY`.
+Event: `invoice.refunded`.
+
 ## Bank reconciliation
 
 ### `reconcileBankPayments()`
@@ -652,12 +689,13 @@ The message does not contain the link, so you can show it to customers.
 | [`PLAN_NOT_PURCHASABLE`](https://agentkit.ch/errors#subkit-PLAN_NOT_PURCHASABLE) | `subscribe`, `changePlan` |
 | [`SUBSCRIPTION_EXISTS`](https://agentkit.ch/errors#subkit-SUBSCRIPTION_EXISTS) | `subscribe` |
 | [`NO_SUBSCRIPTION`](https://agentkit.ch/errors#subkit-NO_SUBSCRIPTION) | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `updatePaymentMethod` |
-| [`INVALID_STATE`](https://agentkit.ch/errors#subkit-INVALID_STATE) | `changePlan`, `payInvoice`, `markInvoicePaid` |
+| [`INVALID_STATE`](https://agentkit.ch/errors#subkit-INVALID_STATE) | `changePlan`, `payInvoice`, `markInvoicePaid`, `refundInvoice` |
 | [`PAYMENT_METHOD_REQUIRED`](https://agentkit.ch/errors#subkit-PAYMENT_METHOD_REQUIRED) | `changePlan` |
 | [`PAYMENT_FAILED`](https://agentkit.ch/errors#subkit-PAYMENT_FAILED) | `changePlan` |
-| [`PROVIDER_UNAVAILABLE`](https://agentkit.ch/errors#subkit-PROVIDER_UNAVAILABLE) | `changePlan` |
-| [`BUSY`](https://agentkit.ch/errors#subkit-BUSY) | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `payInvoice` |
-| [`INVOICE_NOT_FOUND`](https://agentkit.ch/errors#subkit-INVOICE_NOT_FOUND) | `payInvoice`, `markInvoicePaid` |
+| [`PROVIDER_UNAVAILABLE`](https://agentkit.ch/errors#subkit-PROVIDER_UNAVAILABLE) | `changePlan`, `refundInvoice` |
+| [`BUSY`](https://agentkit.ch/errors#subkit-BUSY) | `changePlan`, `cancel`, `resume`, `switchToInvoice`, `payInvoice`, `refundInvoice` |
+| [`INVOICE_NOT_FOUND`](https://agentkit.ch/errors#subkit-INVOICE_NOT_FOUND) | `payInvoice`, `markInvoicePaid`, `refundInvoice` |
+| [`REFUND_TOO_HIGH`](https://agentkit.ch/errors#subkit-REFUND_TOO_HIGH) | `refundInvoice` |
 | [`OVERDUE_INVOICE`](https://agentkit.ch/errors#subkit-OVERDUE_INVOICE) | `subscribe` |
 | [`WEBHOOK_INVALID`](https://agentkit.ch/errors#subkit-WEBHOOK_INVALID) | `applyProviderEvent`, providers' `parseWebhook` |
 | [`RATE_LIMITED`](https://agentkit.ch/errors#subkit-RATE_LIMITED) | Webhook verification refused by `beforeVerify` |

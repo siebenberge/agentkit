@@ -138,7 +138,7 @@ export type EmailNotifierOptions = Omit<RenderEmailOptions, 'locale'> & {
 /**
  * `onEvent` handler that emails the customer about their subscription:
  * activation (or trial start), trial ending, new invoice (invoice
- * collection), receipt, failed payment, reminder, pause and end.
+ * collection), receipt, refund, failed payment, reminder, pause and end.
  *
  * ```ts
  * createSubscriptions({ …, onEvent: createEmailNotifier({ productName, send, links }) })
@@ -258,6 +258,14 @@ function toEmail(
         invoice: event.invoice,
         amount: format.money(event.invoice),
         date: format.date(event.invoice.paidAt ?? new Date()),
+      };
+
+    case 'invoice.refunded':
+      return {
+        kind: 'invoiceRefunded',
+        invoice: event.invoice,
+        amount: format.amount(event.refund.amount, event.invoice.currency),
+        date: format.date(new Date(event.refund.createdAt)),
       };
 
     case 'invoice.payment_failed':

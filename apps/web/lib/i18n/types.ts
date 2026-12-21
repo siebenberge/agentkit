@@ -52,6 +52,7 @@ export const ERROR_DOC_KEYS = [
   'subkit.PROMOTION_CODE_EXPIRED',
   'subkit.PROMOTION_CODE_NOT_APPLICABLE',
   'subkit.PROMOTION_CODE_EXISTS',
+  'subkit.REFUND_TOO_HIGH',
   'shopkit.PRODUCT_NOT_FOUND',
   'shopkit.VARIANT_NOT_FOUND',
   'shopkit.NOT_FOR_SALE',
@@ -107,8 +108,16 @@ type KitPageCopy = {
   /** Facts under the hero (only things that are true today). */
   proof: { value: string; label: string }[];
   /** Who the kit is for: three cases. */
-  audience: { title: string; lead: string; items: { title: string; text: string }[] };
-  features: { title: string; lead: string; items: { title: string; text: string }[] };
+  audience: {
+    title: string;
+    lead: string;
+    items: { title: string; text: string }[];
+  };
+  features: {
+    title: string;
+    lead: string;
+    items: { title: string; text: string }[];
+  };
   code: { title: string; lead: string };
   faq: { q: string; a: string }[];
   cta: { title: string; lead: string };

@@ -26,7 +26,7 @@ interface PaymentProvider {
 | `createHostedPayment` | `subscribe`, `updatePaymentMethod`, `payInvoice` | Create a payment page; return its `url` and the provider's id of it (`reference`). Throw when that fails |
 | `chargeToken` | `runDue`, `changePlan` | Charge a saved token (merchant initiated); return a `ChargeResult` |
 | `getTransactionStatus` | `runDue` | Optional. Final state of a `pending` charge |
-| `refund` | – (shopkit's `refundOrder` when the same provider serves the shop) | Optional. Pays (part of) a payment back: `RefundParams` – `transactionId`, `amount`, `currency`, `reason`; returns `{ refundId }`. Throw when the provider refuses; set `outcomeUnknown: true` on the error when it may have gone through anyway (timeout, 5xx) |
+| `refund` | `refundInvoice()` of an invoice paid through the provider | Optional. Pays (part of) a payment back: `RefundParams` – `transactionId`, `amount`, `currency`, `reason`; returns `{ refundId }`. Throw when the provider refuses; set `outcomeUnknown: true` on the error when it may have gone through anyway (timeout, 5xx) |
 | `parseWebhook` | `handleWebhook` | Verify the request and return provider-neutral events |
 
 Amounts are integers in minor units (Rappen). `referenceId` identifies the

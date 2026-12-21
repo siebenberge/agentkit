@@ -659,6 +659,11 @@ export const fr: Dict = {
         cause: '`createPromotionCode` avec un code qui existe déjà.',
         fix: 'Choisissez un autre code, ou omettez `code` pour en générer un.',
       },
+      'subkit.REFUND_TOO_HIGH': {
+        cause:
+          '`refundInvoice` avec un montant supérieur à ce qui n’a pas encore été remboursé sur la facture.',
+        fix: 'Remboursez au plus le montant indiqué dans le message, ou omettez `amount` pour rembourser tout le reste.',
+      },
       'shopkit.PRODUCT_NOT_FOUND': {
         cause: 'Aucun produit avec cet identifiant ou ce slug.',
         fix: 'Vérifiez l’identifiant ou le slug. Les produits archivés ne sont que dans le back-office.',

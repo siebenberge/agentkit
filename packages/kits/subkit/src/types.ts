@@ -258,8 +258,40 @@ export type Invoice = {
   /** Online payment link for `send_invoice` invoices (optional). */
   paymentUrl: string | null;
   providerTransactionId: string | null;
+  /**
+   * How it was paid: `provider` (payment page, charge), `manual`
+   * (`markInvoicePaid`, bank files); `null` when nothing was paid or in rows
+   * written before 0.6.
+   */
+  paidVia: 'provider' | 'manual' | null;
+  /**
+   * Paid back so far, tax included (`refundInvoice`). `0` (or missing in
+   * rows written before 0.6) when nothing was refunded.
+   */
+  refundedTotal: number;
+  /** Refunds of the invoice, oldest first; `null` or missing before 0.6. */
+  refunds: InvoiceRefund[] | null;
   createdAt: Date;
   updatedAt: Date;
+};
+
+/** A refund of (part of) a paid invoice – the credit note to it. */
+export type InvoiceRefund = {
+  id: string;
+  /** Paid back, tax included, in minor units of the invoice's currency. */
+  amount: number;
+  /** VAT share of `amount` at the invoice's tax rate. */
+  tax: number;
+  /**
+   * `provider`: paid back through the payment provider (`refund()`).
+   * `manual`: recorded only – you pay it back yourself (bank transfer).
+   */
+  method: 'provider' | 'manual';
+  /** The provider's id of the refund; `null` for a manual one. */
+  providerRefundId: string | null;
+  reason: string | null;
+  /** ISO 8601. */
+  createdAt: string;
 };
 
 export type CheckoutPurpose = 'subscribe' | 'payment_method';
@@ -320,6 +352,7 @@ type EventPayload =
     }
   | { type: 'invoice.created'; invoice: Invoice }
   | { type: 'invoice.paid'; invoice: Invoice }
+  | { type: 'invoice.refunded'; invoice: Invoice; refund: InvoiceRefund }
   | {
       type: 'invoice.payment_failed';
       invoice: Invoice;

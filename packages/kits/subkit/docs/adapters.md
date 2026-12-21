@@ -38,9 +38,10 @@ delete: the engine never deletes rows.
 | `transaction` | Optional. Run `fn` with an adapter bound to one transaction; commit when it resolves, roll back when it throws |
 
 Rows come back with `Date` objects for dates, `null` (not `undefined`) for
-empty fields, and `address` / `lines` / `discount` as plain objects and
+empty fields, and `address` / `lines` / `discount` / `refunds` as plain objects and
 arrays. A subscription row stored without `discount` (before 0.3) is read
-as no discount, one without `trialReminderAt` (before 0.4) as not reminded.
+as no discount, one without `trialReminderAt` (before 0.4) as not reminded, an invoice
+without `refundedTotal` / `refunds` (before 0.6) as not refunded.
 
 ### `Where` and operators
 
@@ -236,6 +237,9 @@ All ids are `text` (the engine's ids), dates `timestamptz`, amounts
 | `last_error` | text, null | Last charge error |
 | `payment_url` | text, null | Online payment link |
 | `provider_transaction_id` | text, null | Paying or pending transaction (`bank:<id>` for bank files) |
+| `paid_via` | text, null | `provider` or `manual` (`markInvoicePaid`, bank files); decides how `refundInvoice` pays back (0.6) |
+| `refunded_total` | integer, default 0 | Paid back so far (`refundInvoice`, 0.6) |
+| `refunds` | jsonb, null | `InvoiceRefund[]` (0.6) |
 | `created_at`, `updated_at` | timestamptz | |
 
 ### `billing_checkouts` (checkout)

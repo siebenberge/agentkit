@@ -583,7 +583,12 @@ export function BillingPortal(props: BillingPortalProps) {
                         >
                           {isOverdue
                             ? t.invoiceStatus.overdue
-                            : t.invoiceStatus[invoice.status]}
+                            : invoice.status === 'paid' &&
+                                invoice.refundedTotal > 0
+                              ? invoice.refundedTotal >= invoice.total
+                                ? t.invoiceStatus.refunded
+                                : t.invoiceStatus.partiallyRefunded
+                              : t.invoiceStatus[invoice.status]}
                         </span>
                       </td>
                       <td className="sb-row-actions">

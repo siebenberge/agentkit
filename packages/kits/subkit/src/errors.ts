@@ -11,6 +11,8 @@ export type SubscriptionErrorCode =
   /** A payment or change of the same subscription is still running. */
   | 'BUSY'
   | 'INVOICE_NOT_FOUND'
+  /** More than what is left to refund of the invoice. */
+  | 'REFUND_TOO_HIGH'
   /** An earlier invoice is overdue or written off – pay it first. */
   | 'OVERDUE_INVOICE'
   | 'WEBHOOK_INVALID'
