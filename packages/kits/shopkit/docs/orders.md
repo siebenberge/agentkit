@@ -25,7 +25,7 @@ await shop.refundOrder({ orderId, amount: 2_500, reason: 'Retour 1 Paar' }); // 
 | `id` | `generateId()` |
 | `number` | Order number for customers, unique (`261015-7KQ2M`) |
 | `accessToken` | Secret of the guest link and receipt link, unique |
-| `cartId` | Cart it came from |
+| `cartId` | Cart it came from (`null` for `placeOrder`) |
 | `customerExternalId` | Your user id, `null` for guests |
 | `email`, `locale` | From the cart |
 
@@ -151,8 +151,10 @@ servers remove it from what agents see.
 The provider's webhook marks a pending order paid: `paidVia: 'provider'`,
 `providerTransactionId`, status `confirmed`, then `order.placed` and
 `order.paid`. A payment in another currency or below `amountDue` is logged
-and ignored. A second payment of an order that is paid already is ignored
-too – check your provider's dashboard for double payments. See
+and ignored. A second payment of an order that is paid already does not
+change the order; it is logged as an error (`shop: order paid twice – refund
+the second payment`, with both transaction ids) – refund it in your
+provider's dashboard. See
 [providers](providers.md).
 
 `payOrder({ orderId, urls })` creates a new payment page for an unpaid

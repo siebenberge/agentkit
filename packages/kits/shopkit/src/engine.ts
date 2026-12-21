@@ -992,6 +992,22 @@ export function createShop(options: ShopOptions) {
 
       if (!variant) throw new ShopError('VARIANT_NOT_FOUND', 'Unknown variant');
 
+      // `changeStock` leaves an untracked stock alone: set it directly (e.g.
+      // the count before tracking is switched on)
+      if (!variant.trackStock) {
+        const updated = await db.update(
+          'variant',
+          [
+            { field: 'id', value: variant.id },
+            { field: 'stock', value: variant.stock },
+          ],
+          { stock: params.stock, updatedAt: now() },
+        );
+
+        if (updated) return updated;
+        continue;
+      }
+
       const change = await changeStock(
         db,
         params.variantId,
@@ -2031,7 +2047,14 @@ export function createShop(options: ShopOptions) {
    * payment page (paid with a saved payment method right after).
    */
   async function placeFromCart(
-    params: CheckoutParams & { deferPayment?: boolean },
+    params: CheckoutParams & {
+      deferPayment?: boolean;
+      /**
+       * The cart is not the customer's storefront cart (`placeOrder`): the
+       * order does not point to it, so an expiry does not hand it back.
+       */
+      detachCart?: boolean;
+    },
   ): Promise<CheckoutResult | { type: 'payment_required'; order: Order }> {
     const cart = await getCart(params.token);
 
@@ -2223,7 +2246,7 @@ export function createShop(options: ShopOptions) {
         id: orderId,
         number,
         accessToken: generateToken(),
-        cartId: cart.id,
+        cartId: params.detachCart ? null : cart.id,
         customerExternalId,
         email: cart.email ?? '',
         locale: cart.locale,
@@ -3080,6 +3103,7 @@ export function createShop(options: ShopOptions) {
         savePaymentMethod: input.savePaymentMethod,
         metadata: input.metadata,
         deferPayment: useSaved !== null,
+        detachCart: true,
       });
     } catch (error) {
       // not the customer's storefront cart: it must not show up there
@@ -3484,10 +3508,32 @@ export function createShop(options: ShopOptions) {
       return;
     }
 
-    await settle(order.id, {
+    const paid = await settle(order.id, {
       via: 'provider',
       transactionId: success.transactionId,
     });
+
+    if (paid) return;
+
+    // paid already: a redelivered webhook, or a second payment (two payment
+    // pages of the order, a bank transfer and an online payment) – that one
+    // has to be given back
+    const current = await getOrder(order.id);
+
+    if (
+      current &&
+      current.paymentStatus !== 'unpaid' &&
+      current.providerTransactionId !== success.transactionId
+    ) {
+      logger.error(
+        {
+          orderId: order.id,
+          transactionId: success.transactionId,
+          paidWith: current.providerTransactionId ?? current.paymentReference,
+        },
+        'shop: order paid twice – refund the second payment',
+      );
+    }
   }
 
   /**
@@ -4085,16 +4131,29 @@ export function createShop(options: ShopOptions) {
 
         if (!updated) continue;
 
-        await applyRefundEffects(d, order, refund, restock, 1);
+        const takenFromIssued = await applyRefundEffects(
+          d,
+          order,
+          refund,
+          restock,
+          1,
+        );
 
-        return { order: updated, refund, restock, viaProvider, before: order };
+        return {
+          order: updated,
+          refund,
+          restock,
+          viaProvider,
+          before: order,
+          takenFromIssued,
+        };
       }
 
       throw new ShopError('BUSY', 'Order is changing, try again');
     });
 
     let { order: result } = recorded;
-    const { refund, restock, before } = recorded;
+    const { refund, restock, before, takenFromIssued } = recorded;
 
     // 2. the money
     if (recorded.viaProvider && provider?.refund) {
@@ -4153,7 +4212,14 @@ export function createShop(options: ShopOptions) {
 
             if (!undone) continue;
 
-            await applyRefundEffects(d, current, refund, restock, -1);
+            await applyRefundEffects(
+              d,
+              current,
+              refund,
+              restock,
+              -1,
+              takenFromIssued,
+            );
             return;
           }
 
@@ -4187,6 +4253,8 @@ export function createShop(options: ShopOptions) {
     );
   }
 
+  type IssuedGiftCardShare = { giftCardId: string; amount: number };
+
   /** Gift cards and stock of a refund (`direction` -1 undoes them). */
   async function applyRefundEffects(
     d: StorageAdapter,
@@ -4194,7 +4262,10 @@ export function createShop(options: ShopOptions) {
     refund: OrderRefund,
     restock: boolean,
     direction: 1 | -1,
-  ) {
+    /** Undo: what the refund took from each gift card bought with the order. */
+    undoIssued?: IssuedGiftCardShare[],
+  ): Promise<IssuedGiftCardShare[]> {
+    const takenFromIssued: IssuedGiftCardShare[] = [];
     // gift cards used to pay: credited in the order they were used, after
     // what earlier refunds credited
     let alreadyCredited = order.refunds
@@ -4217,18 +4288,26 @@ export function createShop(options: ShopOptions) {
     // gift cards bought with the order: their balance goes back
     let take = refund.fromIssuedGiftCards;
 
-    if (take > 0) {
+    if (take > 0 && direction === 1) {
       const { cards } = await issuedGiftCards(d, order);
 
       for (const card of cards) {
         if (take <= 0) break;
 
-        const share = direction === 1 ? Math.min(take, card.balance) : take;
+        const share = Math.min(take, card.balance);
 
-        if (share > 0 && (direction === -1 || card.status === 'active')) {
-          await changeGiftCardBalance(d, card.id, -direction * share);
+        if (share > 0 && card.status === 'active') {
+          await changeGiftCardBalance(d, card.id, -share);
+          takenFromIssued.push({ giftCardId: card.id, amount: share });
           take -= share;
         }
+      }
+    }
+
+    // undo: exactly what was taken from each card
+    if (direction === -1) {
+      for (const taken of undoIssued ?? []) {
+        await changeGiftCardBalance(d, taken.giftCardId, taken.amount);
       }
     }
 
@@ -4241,6 +4320,8 @@ export function createShop(options: ShopOptions) {
         });
       }
     }
+
+    return takenFromIssued;
   }
 
   /** Read-modify-write of an order's refund list (compare-and-set). */
