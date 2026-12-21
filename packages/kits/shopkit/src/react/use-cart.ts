@@ -41,6 +41,8 @@ export function useCart(client: ShopClient, options: UseCartOptions = {}) {
   const [error, setError] = useState<unknown>(null);
   const [pending, setPending] = useState<string | null>(null);
   const token = useRef<string | null>(null);
+  /** Cart being created: everything that needs one waits for the same. */
+  const creating = useRef<Promise<string> | null>(null);
   const mounted = useRef(true);
 
   const apply = useCallback(
@@ -106,16 +108,25 @@ export function useCart(client: ShopClient, options: UseCartOptions = {}) {
     [],
   );
 
-  /** Token of the cart, created on first use. */
-  const ensureToken = useCallback(async () => {
-    if (token.current) return token.current;
+  /** Token of the cart (also one still loading), created on first use. */
+  const ensureToken = useCallback((): Promise<string> => {
+    const known = token.current ?? readToken(storageKey);
 
-    const created = await client.createCart(options.locale);
+    if (known) return Promise.resolve(known);
 
-    apply(created);
+    creating.current ??= client
+      .createCart(options.locale)
+      .then((created) => {
+        apply(created);
 
-    return created.token;
-  }, [apply, client, options.locale]);
+        return created.token;
+      })
+      .finally(() => {
+        creating.current = null;
+      });
+
+    return creating.current;
+  }, [apply, client, options.locale, storageKey]);
 
   const withCart = useCallback(
     (name: string, change: (cartToken: string) => Promise<CartDto>) =>
@@ -130,7 +141,10 @@ export function useCart(client: ShopClient, options: UseCartOptions = {}) {
             cause instanceof ShopApiError &&
             cause.code === 'CART_NOT_FOUND'
           ) {
-            apply(null);
+            // unless a change running at the same time has started one
+            if ((token.current ?? readToken(storageKey)) === cartToken) {
+              apply(null);
+            }
 
             return apply(await change(await ensureToken()))!;
           }
@@ -138,7 +152,7 @@ export function useCart(client: ShopClient, options: UseCartOptions = {}) {
           throw cause;
         }
       }),
-    [apply, ensureToken, run],
+    [apply, ensureToken, run, storageKey],
   );
 
   const add = useCallback(
@@ -193,16 +207,30 @@ export function useCart(client: ShopClient, options: UseCartOptions = {}) {
       paymentMethod: 'online' | 'invoice';
       giftCardCodes?: string[];
       savePaymentMethod?: boolean;
+      expectedTotal?: number;
     }): Promise<CheckoutResultDto> =>
       run('checkout', async () => {
         const cartToken = await ensureToken();
-        const result = await client.checkout(cartToken, input);
 
-        apply(null);
+        try {
+          const result = await client.checkout(cartToken, input);
 
-        return result;
+          apply(null);
+
+          return result;
+        } catch (cause) {
+          // show what changed (price, shipping) before they order again
+          if (
+            cause instanceof ShopApiError &&
+            cause.code === 'AMOUNT_CHANGED'
+          ) {
+            await refresh();
+          }
+
+          throw cause;
+        }
       }),
-    [apply, client, ensureToken, run],
+    [apply, client, ensureToken, refresh, run],
   );
 
   return {
@@ -268,7 +296,10 @@ export function useOrder(
       attempts += 1;
 
       void refresh().then((next) => {
-        if (next?.status !== 'pending' || attempts >= 15) clearInterval(timer);
+        // `null`: a failed request, the next one may work
+        if ((next && next.status !== 'pending') || attempts >= 15) {
+          clearInterval(timer);
+        }
       });
     }, 2_000);
 

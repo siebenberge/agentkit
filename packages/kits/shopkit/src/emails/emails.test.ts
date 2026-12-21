@@ -11,9 +11,12 @@ import {
 
 async function setup(merchant = false) {
   const sent: ShopEmailMessage[] = [];
+  /** Emails to this address fail. */
+  const fail = { to: '' };
   const notify = createEmailNotifier({
     shopName: 'Rösterei <Bern>',
     send: (message) => {
+      if (message.to === fail.to) throw new Error('mail server down');
       sent.push(message);
     },
     links: {
@@ -56,7 +59,11 @@ async function setup(merchant = false) {
     variants: [{ sku: 'PDF', price: 1_000 }],
   });
 
-  async function order(locale: string, variantId = product.variants[0]!.id) {
+  async function order(
+    locale: string,
+    variantId = product.variants[0]!.id,
+    code?: string,
+  ) {
     const cart = await shop.createCart({ locale });
 
     await shop.addToCart(cart.token, { variantId, quantity: 2 });
@@ -70,6 +77,7 @@ async function setup(merchant = false) {
         city: 'Bern',
       },
     });
+    if (code) await shop.applyDiscountCode(cart.token, code);
 
     return (
       await shop.checkout({ token: cart.token, paymentMethod: 'invoice' })
@@ -78,6 +86,8 @@ async function setup(merchant = false) {
 
   return {
     sent,
+    fail,
+    notify,
     shop,
     order,
     events,
@@ -222,6 +232,13 @@ describe('createEmailNotifier', () => {
     });
     await shop.updateCartDetails(cart.token, {
       email: 'anna@example.ch',
+      billingAddress: {
+        name: 'Anna Muster',
+        line1: 'Weg 1',
+        postalCode: '3000',
+        city: 'Bern',
+        country: 'CH',
+      },
       shippingRateId: 'laden',
       fulfillmentDate: '2026-10-21',
       fulfillmentWindow: '07:00–09:00',
@@ -240,6 +257,104 @@ describe('createEmailNotifier', () => {
         'Jour de retrait: mercredi, 21.10.2026, 07:00–09:00',
       );
     }
+  });
+
+  it('shows how the total comes about', async () => {
+    const { sent, shop, order } = await setup(true);
+
+    await shop.createDiscount({ code: 'ZEHN', type: 'percent', value: 1000 });
+    await order('de', undefined, 'ZEHN');
+
+    // 37.80 − 3.80 (5 rappen) + 9.00, to the customer and to the shop
+    const orders = sent.filter(({ text }) => text.includes('Zwischensumme'));
+
+    expect(orders).toHaveLength(2);
+    for (const { text } of orders) {
+      expect(text).toMatch(/Zwischensumme: CHF\s37\.80/);
+      expect(text).toMatch(/ZEHN.*: – CHF\s3\.78/);
+      expect(text).toMatch(/PostPac Economy.*: CHF\s9\.00/);
+    }
+  });
+
+  it('tells the shop about a payment that settles nothing', async () => {
+    const { sent, notify, order } = await setup(true);
+    const placed = await order('fr');
+
+    sent.length = 0;
+    await notify({
+      type: 'payment.unexpected',
+      order: placed,
+      transactionId: 'tx-9',
+      amount: 4_680,
+      currency: 'CHF',
+      reason: 'already_paid',
+    });
+
+    // only the shop, in its language
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.to).toBe('laden@example.ch');
+    expect(sent[0]!.text).toContain('tx-9');
+    expect(sent[0]!.text).toMatch(/46\.80/);
+  });
+
+  it('does not write to the customer about a chargeback', async () => {
+    const { sent, notify, order } = await setup();
+    const placed = await order('de');
+    const refund = {
+      id: 'r',
+      amount: 1_000,
+      method: 'provider' as const,
+      reason: null,
+      providerRefundId: '88',
+      toPayment: 1_000,
+      toGiftCards: 0,
+      fromIssuedGiftCards: 0,
+      createdAt: '2026-10-15T08:00:00.000Z',
+    };
+
+    sent.length = 0;
+    await notify({
+      type: 'order.refunded',
+      order: placed,
+      refund: { ...refund, chargeback: true },
+    });
+    expect(sent).toHaveLength(0);
+    await notify({ type: 'order.refunded', order: placed, refund });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('sends the other emails when one fails', async () => {
+    const { sent, fail, notify, order } = await setup(true);
+    const placed = await order('de');
+
+    sent.length = 0;
+    fail.to = 'anna@example.ch';
+    await expect(
+      notify({ type: 'order.placed', order: placed }),
+    ).rejects.toThrow('mail server down');
+    expect(sent.map((email) => email.to)).toEqual(['laden@example.ch']);
+
+    fail.to = 'laden@example.ch';
+    await expect(
+      notify({ type: 'order.placed', order: placed }),
+    ).rejects.toThrow('mail server down');
+    expect(sent.at(-1)!.to).toBe('anna@example.ch');
+  });
+
+  it('greets without a name when there is none', async () => {
+    const { sent, notify, order } = await setup();
+    const placed = await order('de');
+
+    sent.length = 0;
+    await notify({
+      type: 'order.placed',
+      order: {
+        ...placed,
+        billingAddress: { ...placed.billingAddress!, name: ' ' },
+        shippingAddress: null,
+      },
+    });
+    expect(sent[0]!.text).toMatch(/anna/);
   });
 
   it('renders the theme: logo, font, colors and footer lines', () => {

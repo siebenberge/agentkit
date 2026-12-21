@@ -23,7 +23,7 @@ export const de = {
       GIFT_CARD_INVALID:
         'Dieser Geschenkgutschein ist ungültig oder hat kein Guthaben.',
       EMAIL_REQUIRED: 'Bitte gib deine E-Mail-Adresse ein.',
-      ADDRESS_REQUIRED: 'Bitte gib die Lieferadresse vollständig ein.',
+      ADDRESS_REQUIRED: 'Bitte gib die Adresse vollständig ein.',
       SHIPPING_RATE_REQUIRED: 'Bitte wähle eine Versandart.',
       SHIPPING_RATE_UNAVAILABLE:
         'Diese Versandart ist für die Lieferadresse nicht verfügbar.',
@@ -38,6 +38,8 @@ export const de = {
       DOWNLOAD_UNAVAILABLE: 'Der Download ist nicht (mehr) verfügbar.',
       PROVIDER_UNAVAILABLE:
         'Der Zahlungsanbieter ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten erneut.',
+      AMOUNT_CHANGED:
+        'Der Betrag hat sich geändert. Bitte prüfe das Total und bestelle nochmals.',
       BUSY: 'Gerade läuft schon eine Änderung. Bitte versuche es nochmals.',
       INVALID_INPUT: 'Bitte prüfe deine Eingaben.',
       RATE_LIMITED:
@@ -68,6 +70,7 @@ export const de = {
       rounding: 'Rundung',
       giftCards: 'Geschenkgutschein',
       total: 'Total',
+      reminderFee: 'Mahngebühr',
       amountDue: 'Zu bezahlen',
     },
     checkout: {
@@ -183,6 +186,14 @@ export const de = {
       latePayment: {
         subject: 'Zahlung nach Ablauf – Bestellung {{orderNumber}}',
         body: 'Für die abgelaufene oder stornierte Bestellung {{orderNumber}} ist eine Zahlung über {{amount}} eingegangen. Das Lager ist nicht mehr reserviert: Bestellung von Hand ausführen oder zurückerstatten.',
+      },
+      unexpectedPayment: {
+        subject: 'Unerwartete Zahlung – Bestellung {{orderNumber}}',
+        body: 'Zur Bestellung {{orderNumber}} sind {{amount}} eingegangen (Transaktion {{transactionId}}), die nicht verbucht wurden: {{reason}} Prüfe die Zahlung beim Zahlungsanbieter und erstatte sie, falls nötig.',
+      },
+      unexpectedReasons: {
+        already_paid: 'Die Bestellung war bereits bezahlt.',
+        amount_mismatch: 'Der Betrag stimmt nicht mit der Bestellung überein.',
       },
       lowStock: {
         subject: 'Wenig Lager: {{product}}',

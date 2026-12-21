@@ -99,9 +99,9 @@ and disabled gift cards with the user.
 | `mark_order_delivered` | `orderId` | `{ order }` – delivered or picked up | no (idempotent) |
 | `cancel_order` | `orderId`, `reason` | `{ order }` – stock, discount use and gift card balance back; a paid order then needs `refund_order` | no (destructive) |
 | `refund_order` | `orderId`, `amount` (minor units; default everything not refunded yet), `reason`, `restock` | `{ order, refund }` – online payments are refunded through the provider (zahls.ch included), invoice orders recorded as `manual` | no (destructive) |
-| `list_products` | `status[]` (`draft`, `active`, `archived`) | `{ products }` with variants (id, SKU, price, stock, status), archived variants included | yes |
+| `list_products` | `status[]` (`draft`, `active`, `archived`), `limit`, `offset` (0.11; without `limit` all) | `{ products }` with variants (id, SKU, price, stock, status), archived variants included | yes |
 | `set_stock` | `variantId`, `stock` (counted, ≥ 0) or `delta` (e.g. `-2`) – one of them | `{ variant }` | no |
-| `list_discounts` | – | `{ discounts }` (percent values in basis points, fixed ones in minor units) | yes |
+| `list_discounts` | `limit`, `offset` (0.11) | `{ discounts }` (percent values in basis points, fixed ones in minor units) | yes |
 | `set_discount_active` | `discountId`, `active` | `{ discount }` | no (idempotent) |
 | `list_gift_cards` | `orderId` (cards bought with it), `limit` (1–100, default 50), `offset` | `{ giftCards }` with balance, status, expiry; codes as `…6789` | yes |
 | `issue_gift_card` | `amount` (minor units, required), `expiresAt` (ISO date-time), `recipientEmail`, `note` | `{ giftCard }` with the full code | no |
@@ -113,7 +113,7 @@ With `hssoft`:
 |---|---|---|---|
 | `hssoft_sync_order` | `orderId`, `force` (default `false`) | `{ sync }` – the order's state in WaWiAssist. Without `force` only unsent orders (and retries) go; `force` sends again – for an `uncertain` order ask the user to check WaWiAssist first, or it exists twice | no |
 | `hssoft_set_availability_period` | `productId` (id or slug), `from`, `to` (`YYYY-MM-DD`), `recurring` | `{ product: { id, slug, metadata } }`; without `from` and `to` the period is removed | no (idempotent) |
-| `hssoft_import_products` | `force` (write unchanged articles, load images again) | `{ summary }` – created, updated, unchanged, deactivated, skipped with reason, failed | no (idempotent) |
+| `hssoft_import_products` | `force` (write unchanged articles, load images again), `deactivateMissing` (0.11, only once a person confirmed that the articles in `heldBack` are gone) | `{ summary }` – created, updated, unchanged, deactivated, skipped with reason, failed | no (idempotent) |
 
 With `swisspost`:
 
@@ -222,7 +222,7 @@ instructions tell the agent to ask the customer.
 `order` in the answers: `id`, `number`, the statuses, `paymentMethod`,
 `currency`, lines (`sku`, `name`, `quantity`, `total`), `shipping`,
 `fulfillmentDate`, `fulfillmentWindow`, `shippingAddress`, the totals,
-`amountDue`, `note`, `dueAt`, `paidAt`, `expiresAt`, `shippedAt`,
+`amountDue`, `reminderFee` (0.11, owed on top), `note`, `dueAt`, `paidAt`, `expiresAt`, `shippedAt`,
 `trackingUrl`, `createdAt` and `orderUrl` (what your `orderUrl` returns).
 
 ### Payment
@@ -242,7 +242,7 @@ pay `{ status: 'paid' }`.
   `INVALID_INPUT`). If the total differs, `AMOUNT_CHANGED` – before
   anything is charged; when the difference shows only once the order is
   placed, the order is canceled again. Quote, show the total, place with
-  the confirmed amount.
+  the confirmed amount. For `pay_order` it is `amountDue + reminderFee`.
 - **Declined**: the charge failed – the answer is a payment link instead,
   `{ status: 'payment_link', paymentUrl, savedPaymentMethodError }`.
 - **`uncertain`**: the provider did not answer (timeout, outage); the

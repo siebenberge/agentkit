@@ -96,6 +96,15 @@ export async function readBody(
   }
 }
 
+/** Decoded path segment; malformed escapes (`%zz`) are an unknown path. */
+export function pathSegment(value: string) {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    throw new HttpError(404, 'NOT_FOUND');
+  }
+}
+
 export function text(value: unknown, max = 200) {
   if (typeof value !== 'string' || value.length === 0 || value.length > max) {
     throw new HttpError(400, 'INVALID_INPUT');

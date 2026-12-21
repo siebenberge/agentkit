@@ -22,6 +22,7 @@ const shop = createShop({
 interface PaymentProvider {
   id: string;
   createHostedPayment(params: CreateHostedPaymentParams): Promise<{ url: string; reference: string }>;
+  cancelHostedPayment?(reference: string): Promise<void>; // 0.11
   parseWebhook(request: Request, context: WebhookContext): Promise<ProviderEvent[]>;
   chargeToken?(params: ChargeTokenParams): Promise<ChargeResult>;
   getTransactionStatus?(transactionId: string): Promise<'succeeded' | 'pending' | 'failed'>;
@@ -40,15 +41,23 @@ Creates the payment page; the engine redirects the customer to `url`.
 |---|---|---|
 | `mode` | `'charge' \| 'charge_and_save'` | `charge_and_save`: also tokenize the payment method (signed-in customers who agreed) |
 | `referenceId` | `string` | `so_<orderId>_<attempt>` – must come back in the webhook |
-| `amount` | `number` | `order.amountDue` in Rappen |
+| `amount` | `number` | `order.amountDue + order.reminderFee` in Rappen |
 | `currency` | `string` | `CHF` |
 | `purpose` | `string` | `Bestellung 261015-7KQ2M` in the order's language |
 | `customer` | `{ email, name }` | Name of the billing (or shipping) address, else the email |
 | `successUrl`, `cancelUrl`, `failedUrl` | `string` | Where the page returns to |
+| `expiresInMinutes` | `number \| undefined` | The page is not needed longer (0.11, online orders: `checkout.expiresInHours`); let it expire when the provider can |
 
 Every attempt gets a new `referenceId` (two tabs paying one order get two
 pages). A thrown error makes checkout fail with `PROVIDER_UNAVAILABLE`; the
 order is released and the cart reopens.
+
+### cancelHostedPayment
+
+Optional (0.11). Takes the page `reference` (from `createHostedPayment`)
+offline: it was replaced by a new one, the order was paid another way or
+canceled, or a reminder fee was added. Errors are only logged – a payment that
+arrives anyway is handled by the webhook.
 
 ### parseWebhook
 
@@ -69,7 +78,8 @@ Parses **and verifies** an incoming webhook and returns the events to apply
 
 | Type | Fields | Engine does |
 |---|---|---|
-| `payment.succeeded` | `referenceId`, `transactionId`, `amount`, `currency` | Marks the order paid if the currency matches and `amount >= amountDue`; otherwise logs and ignores it |
+| `payment.succeeded` | `referenceId`, `transactionId`, `amount`, `currency` | Marks the order paid if the currency matches and `amount >= amountDue`; otherwise, or when it is paid already, emits [`payment.unexpected`](events.md#paymentunexpected) |
+| `payment.refunded` (0.11) | `referenceId`, `transactionId` (the payment), `refundId`, `amount`, `currency`, `chargeback` | Records the refund on the order ([refunds at the provider](orders.md#refunds-and-chargebacks-made-at-the-provider)). `refundId` is the same in every notification; `amount` is what this refund paid back |
 | `payment.failed` | `referenceId`, `transactionId`, `error` | Logs it; frees an order whose saved-method charge was declined |
 | `payment_method.saved` | `referenceId`, `token`, `details` (`brand`, `last4`, `expiry`) | Saves the token for the order's signed-in customer |
 | any other `type` | `referenceId` | Ignored |
@@ -123,9 +133,10 @@ then stays recorded, so trying again cannot pay it back twice.
 | `paymentMethods` | `string[]` | all of the instance | zahls `pm` ids offered on the page (`['twint']`; the ids as zahls.ch lists them) |
 | `language` | `string` | zahls default | Page language: `de`, `en`, `fr`, `it` |
 | `baseUrl` | `string` | `https://api.zahls.ch/v1.0` | API base |
+| `timeoutMs` | `number` | `30000` | Requests are given up after this time (0.11); a charge or refund without an answer counts as "may have gone through" |
 | `fetch` | `typeof fetch` | global `fetch` | For tests and proxies |
 
-It implements `createHostedPayment`, `parseWebhook`, `chargeToken`,
+It implements `createHostedPayment`, `cancelHostedPayment`, `parseWebhook`, `chargeToken`,
 `getTransactionStatus` and `refund`.
 
 ### Payment page
@@ -134,7 +145,9 @@ It implements `createHostedPayment`, `parseWebhook`, `chargeToken`,
 `referenceId`, purpose, the redirect URLs, the customer's email and name
 prefilled, `skipResultPage` (back to your shop right away) and no
 reservation. TWINT, cards and PostFinance are offered as your instance has
-them, or as `paymentMethods` limits them.
+them, or as `paymentMethods` limits them. The page of an online order expires
+with it (`validity`), and one that must not be paid any more is deleted
+(`DELETE /Gateway/{id}/`), both since 0.11.
 
 ### Tokenization
 
@@ -171,6 +184,7 @@ must match. So a forged request cannot mark anything paid.
 | `authorized` | `payment_method.saved` |
 | `confirmed` | `payment.succeeded` (amount and currency of the invoice) |
 | `declined`, `error`, `cancelled`, `expired` | `payment.failed` |
+| `refunded`, `partially-refunded`, `chargeback` | `payment.refunded` with the amount of that transaction (0.11) |
 
 A transaction zahls does not know, or whose reference differs, is
 `WEBHOOK_INVALID` (400). When zahls cannot be reached the webhook answers
@@ -202,8 +216,8 @@ refund. Orders paid otherwise (bank transfer, `markPaid`) are recorded as
 ### Writing a provider
 
 Implement `id`, `createHostedPayment` and `parseWebhook`; add
-`chargeToken` / `getTransactionStatus` for saved payment methods and
-`refund` for refunds through the provider.
+`chargeToken` / `getTransactionStatus` for saved payment methods, `refund`
+for refunds through the provider and `cancelHostedPayment` to close pages.
 
 ```ts
 import { ShopError, type PaymentProvider } from '@agentkit.ch/shopkit';

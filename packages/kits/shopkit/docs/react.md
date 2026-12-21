@@ -118,7 +118,7 @@ checkout button.
 | `className` | `string` | – | Added to the root. |
 
 - Each line: image, product and variant name, quantity input (0–99; `0`
-  removes the line), total (struck-through subtotal when a discount applies),
+  removes the line; saved when the field is left or on Enter, 0.11), total (struck-through subtotal when a discount applies),
   «Remove».
 - A line with an issue shows it: `NOT_FOR_SALE` → «No longer available»
   (counted as 0), `OUT_OF_STOCK` → «Only 2 left». While any line has
@@ -243,7 +243,7 @@ the payment page returns there with `?checkout=success` (`cancel`, `failed`).
   canceled …».
 - Unpaid invoice order: the due date (15.10.2026).
 - Order date, pickup / delivery day with window, lines, totals with gift
-  cards and amount due.
+  cards, reminder fee and amount due.
 - Digital products with files: «Downloads» with a link per file once the
   order is paid (and the date the links stop working), before that «Your
   downloads are available as soon as the payment has arrived.»
@@ -275,6 +275,7 @@ The totals block alone, for your own cart or order views.
 | `shippingPending` | `boolean` | – | Shipping row reads «calculated in the next step». |
 | `giftCardTotal` | `number` | – | Shows the gift card row (minus) and the amount due. |
 | `amountDue` | `number` | – | Amount after the gift cards. |
+| `reminderFee` | `number` | – | Reminder fee owed on top (0.11): its own row, contained in the amount due shown. |
 
 Prices with VAT list «incl. 8.1 % VAT» per rate under the total; prices
 without VAT list each rate above it.
@@ -293,7 +294,9 @@ const cart = useCart(client, { storageKey: 'shopkit-cart', locale: 'de' });
 Loads the visitor's cart (token in local storage), creates one on the first
 change and runs every change through the API. A cart that expired or was
 checked out elsewhere (404) is dropped; a change that gets `CART_NOT_FOUND`
-is tried once more with a new cart.
+is tried once more with a new cart. A change made before the stored cart has
+loaded goes to that cart, and several first changes at once create only one
+(0.11).
 
 | Option | Type | Default | Description |
 |---|---|---|---|
@@ -314,7 +317,7 @@ is tried once more with a new cart.
 | `applyDiscount(code \| null)` | `Promise<CartDto>` | Applies a code; `null` removes it. |
 | `updateDetails(details)` | `Promise<CartDto>` | Email, addresses, rate, pickup / delivery day and window, note, locale (`CartDetailsInput`). |
 | `claim()` | `Promise<CartDto \| null>` | After sign-in: the guest cart becomes the customer's. `null` without a cart. |
-| `checkout({ paymentMethod, giftCardCodes?, savePaymentMethod? })` | `Promise<CheckoutResultDto>` | Places the order; the cart is gone afterwards. |
+| `checkout({ paymentMethod, giftCardCodes?, savePaymentMethod?, expectedTotal? })` | `Promise<CheckoutResultDto>` | Places the order; the cart is gone afterwards. `AMOUNT_CHANGED` (the total is not `expectedTotal`, 0.11) loads the cart again, so the new total shows. |
 
 Every change returns the new cart and throws `ShopApiError` on failure.
 
@@ -334,7 +337,8 @@ const { order, error, refresh } = useOrder(client, orderId, {
 | `refresh()` | `Promise<OrderDto \| null>` | Loads the order again. |
 
 With `awaitPayment` the order is loaded every 2 seconds, at most 15 times,
-until its status is no longer `pending`. `orderId: null` loads nothing.
+until its status is no longer `pending`; a failed request in between does not
+end it (0.11). `orderId: null` loads nothing.
 
 ### `useOrders()`
 
@@ -382,7 +386,7 @@ bodies as JSON. Cart methods send the token as `x-cart-token`.
 | `applyDiscount(token, code \| null)` | `POST /cart/discount` | `CartDto` |
 | `claimCart(token)` | `POST /cart/claim` | `CartDto` |
 | `updateDetails(token, details)` | `POST /cart/details` | `CartDto` |
-| `checkout(token, { paymentMethod, giftCardCodes?, savePaymentMethod? })` | `POST /checkout` | `CheckoutResultDto` |
+| `checkout(token, { paymentMethod, giftCardCodes?, savePaymentMethod?, expectedTotal? })` | `POST /checkout` | `CheckoutResultDto` |
 | `giftCardBalance(code)` | `POST /gift-cards/balance` | `GiftCardBalanceDto` |
 | `localities(query)` | `GET /address/localities?q=` | `LocalitiesDto` |
 | `streets(query, postalCode?)` | `GET /address/streets?q=&postalCode=` | `StreetsDto` |

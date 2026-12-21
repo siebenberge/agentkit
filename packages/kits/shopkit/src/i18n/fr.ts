@@ -23,7 +23,7 @@ export const fr: Messages = {
       GIFT_CARD_INVALID:
         'Ce bon cadeau n’est pas valable ou n’a plus de solde.',
       EMAIL_REQUIRED: 'Merci d’indiquer ton adresse e-mail.',
-      ADDRESS_REQUIRED: 'Merci de compléter l’adresse de livraison.',
+      ADDRESS_REQUIRED: 'Merci de compléter l’adresse.',
       SHIPPING_RATE_REQUIRED: 'Merci de choisir un mode d’envoi.',
       SHIPPING_RATE_UNAVAILABLE:
         'Ce mode d’envoi n’est pas disponible pour cette adresse.',
@@ -38,6 +38,8 @@ export const fr: Messages = {
       DOWNLOAD_UNAVAILABLE: 'Ce téléchargement n’est pas (plus) disponible.',
       PROVIDER_UNAVAILABLE:
         'Le prestataire de paiement est momentanément indisponible. Merci de réessayer dans quelques minutes.',
+      AMOUNT_CHANGED:
+        'Le montant a changé. Vérifie le total et commande à nouveau.',
       BUSY: 'Une modification est déjà en cours. Merci de réessayer.',
       INVALID_INPUT: 'Merci de vérifier tes saisies.',
       RATE_LIMITED:
@@ -68,6 +70,7 @@ export const fr: Messages = {
       rounding: 'Arrondi',
       giftCards: 'Bon cadeau',
       total: 'Total',
+      reminderFee: 'Frais de rappel',
       amountDue: 'À payer',
     },
     checkout: {
@@ -185,6 +188,14 @@ export const fr: Messages = {
       latePayment: {
         subject: 'Paiement après expiration – commande {{orderNumber}}',
         body: 'Un paiement de {{amount}} est arrivé pour la commande expirée ou annulée {{orderNumber}}. Le stock n’est plus réservé : exécuter la commande à la main ou la rembourser.',
+      },
+      unexpectedPayment: {
+        subject: 'Paiement inattendu – commande {{orderNumber}}',
+        body: '{{amount}} ont été reçus pour la commande {{orderNumber}} (transaction {{transactionId}}) sans être comptabilisés : {{reason}} Vérifie le paiement auprès du prestataire de paiement et rembourse-le si nécessaire.',
+      },
+      unexpectedReasons: {
+        already_paid: 'La commande était déjà payée.',
+        amount_mismatch: 'Le montant ne correspond pas à la commande.',
       },
       lowStock: {
         subject: 'Stock faible : {{product}}',

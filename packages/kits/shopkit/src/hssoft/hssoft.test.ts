@@ -338,6 +338,7 @@ function setup(
     await shop.updateCartDetails(cart.token, {
       email: 'anna@example.ch',
       shippingAddress: address,
+      billingAddress: address,
       shippingRateId: details.shippingRateId ?? 'post',
       note: details.note,
     });
@@ -613,6 +614,42 @@ describe('importProducts', () => {
     expect(
       hsSoftProductData((await shop.getProduct('gipfeli'))!)!.marketingGroupIds,
     ).toEqual([10, 20]);
+  });
+
+  it('keeps the products when the list is empty or most of it is missing', async () => {
+    const { shop, sync, hs } = await withCatalog();
+    const active = async () =>
+      (await shop.listProducts({ status: 'active' })).length;
+
+    hs.articles.clear();
+    expect(await sync.importProducts()).toMatchObject({
+      loaded: 0,
+      deactivated: 0,
+      heldBack: 2,
+    });
+    expect(await active()).toBe(2);
+
+    // 11 of 20 are gone: held back; 9 of 20: a normal change
+    for (let id = 1; id <= 20; id++) hs.articles.set(id, article(id));
+    await sync.importProducts();
+    for (let id = 1; id <= 11; id++) hs.articles.delete(id);
+    expect(await sync.importProducts()).toMatchObject({
+      deactivated: 0,
+      heldBack: 11,
+    });
+    hs.articles.set(1, article(1));
+    hs.articles.set(2, article(2));
+    expect(await sync.importProducts()).toMatchObject({
+      deactivated: 9,
+      heldBack: 0,
+    });
+
+    // confirmed: they are really gone
+    hs.articles.clear();
+    expect(
+      await sync.importProducts({ deactivateMissing: true }),
+    ).toMatchObject({ deactivated: 11, heldBack: 0 });
+    expect(await active()).toBe(0);
   });
 
   it('writes only what changed and drafts products of missing articles', async () => {
@@ -1087,6 +1124,50 @@ describe('orders → WaWiAssist', () => {
     });
     expect(failures.map((failure) => failure.state)).toEqual(['delete_failed']);
     expect(await sync.syncOrders()).toMatchObject({ deleted: 0 });
+  });
+
+  it('sends orders paid or tried again after the lookback period', async () => {
+    const { shop, sync, hs, clock, placeOrder } = await withCatalog({
+      orders: { when: 'paid', lookbackDays: 7 },
+    });
+    const order = await placeOrder([{ sku: 'A1', quantity: 1 }]);
+    const other = await placeOrder([{ sku: 'A1', quantity: 1 }]);
+
+    clock.now = new Date(clock.now.getTime() + 20 * 86_400_000);
+    // HS-Soft is down when the payment arrives
+    for (let attempt = 0; attempt < 6; attempt++) {
+      hs.next.push({
+        match: 'POST /v1/',
+        answer: {
+          status: 503,
+          headers: { 'retry-after': '0' },
+          body: { errors: [{ type: 'X', message: 'down' }] },
+        },
+      });
+    }
+    await shop.markPaid({ orderId: order.id });
+    expect(hsSoftOrderSync((await shop.getOrder(order.id))!)!.state).toBe(
+      'retry',
+    );
+
+    hs.next.length = 0;
+    clock.now = new Date(clock.now.getTime() + 3_600_000);
+    // a change to an old unpaid order does not make it due
+    await shop.updateOrderMetadata(other.id, () => ({ checked: true }));
+
+    expect(await sync.syncOrders()).toMatchObject({ synced: 1 });
+    expect(hs.orders).toHaveLength(1);
+  });
+
+  it('does not send orders from before the lookback period', async () => {
+    const { shop, sync, hs, clock, placeOrder } = await withCatalog();
+    const order = await placeOrder([{ sku: 'A1', quantity: 1 }]);
+
+    clock.now = new Date(clock.now.getTime() + 20 * 86_400_000);
+    await shop.updateOrderMetadata(order.id, () => ({}));
+
+    expect(await sync.syncOrders()).toMatchObject({ synced: 0 });
+    expect(hs.orders).toHaveLength(1);
   });
 
   it("with when: 'paid' waits for the payment of invoice orders", async () => {

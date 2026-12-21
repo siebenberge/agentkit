@@ -11,6 +11,7 @@ import {
   Check,
   FeedbackText,
   Field,
+  LoadMore,
   Pending,
   type Tone,
   cx,
@@ -24,6 +25,7 @@ import {
   percent,
   useAction,
   useLoad,
+  usePages,
 } from './ui';
 
 const TYPES: DiscountType[] = ['percent', 'fixed', 'free_shipping'];
@@ -55,6 +57,8 @@ const TONES: Record<DiscountState, Tone> = {
 };
 
 export type AdminDiscountsProps = {
+  /** Codes per page (default 50). */
+  pageSize?: number;
   onChange?: () => void;
   className?: string;
 };
@@ -63,12 +67,12 @@ export type AdminDiscountsProps = {
 export function AdminDiscounts(props: AdminDiscountsProps) {
   const { client, m, money, date } = useShopAdmin();
   const [editing, setEditing] = useState<AdminDiscount | 'new' | null>(null);
-  const {
-    data: discounts,
-    setData,
-    error,
-    reload,
-  } = useLoad(() => client.discounts(), [client]);
+  const pages = usePages(
+    (page) => client.discounts(page),
+    props.pageSize ?? 50,
+    [client],
+  );
+  const discounts = pages.rows;
   const { busy, feedback, run } = useAction();
   const t = m.discounts;
   const now = Date.now();
@@ -80,7 +84,7 @@ export function AdminDiscounts(props: AdminDiscountsProps) {
         discount={editing === 'new' ? undefined : editing}
         onDone={() => {
           setEditing(null);
-          reload();
+          pages.reload();
           props.onChange?.();
         }}
         onCancel={() => setEditing(null)}
@@ -94,8 +98,8 @@ export function AdminDiscounts(props: AdminDiscountsProps) {
       m.common.saved,
     );
 
-    if (next && discounts) {
-      setData(discounts.map((entry) => (entry.id === next.id ? next : entry)));
+    if (next) {
+      pages.replace(next);
       props.onChange?.();
     }
   };
@@ -122,8 +126,8 @@ export function AdminDiscounts(props: AdminDiscountsProps) {
 
       <FeedbackText feedback={feedback} />
 
-      {!discounts ? (
-        <Pending error={error} />
+      {!discounts || pages.error ? (
+        <Pending error={pages.error} />
       ) : discounts.length === 0 ? (
         <p className="sk-muted">{t.empty}</p>
       ) : (
@@ -194,6 +198,8 @@ export function AdminDiscounts(props: AdminDiscountsProps) {
           </table>
         </div>
       )}
+
+      {pages.error ? null : <LoadMore pages={pages} />}
     </div>
   );
 }
@@ -231,11 +237,20 @@ function DiscountForm(props: {
       ? ''
       : String(discount.usageLimit),
   );
+  const [perCustomer, setPerCustomer] = useState(
+    String(discount?.usageLimitPerCustomer ?? ''),
+  );
   const [active, setActive] = useState(discount?.active ?? true);
-  const { busy, feedback, run } = useAction();
+  const { busy, feedback, setFeedback, run } = useAction();
   const t = m.discounts;
 
   const submit = async () => {
+    // no product chosen must not turn into a discount on everything
+    if (productIds?.length === 0) {
+      setFeedback({ type: 'error', text: t.chooseProducts });
+      return;
+    }
+
     const result = await run(
       async () => {
         const amount =
@@ -250,10 +265,11 @@ function DiscountForm(props: {
         const fields: Omit<AdminDiscountInput, 'code' | 'type'> = {
           value: amount,
           minSubtotal: parseMoney(minSubtotal),
-          productIds: productIds && productIds.length > 0 ? productIds : null,
+          productIds,
           startsAt: fromDateInput(startsAt),
           endsAt: fromDateInput(endsAt, true),
           usageLimit: parseInteger(usageLimit),
+          usageLimitPerCustomer: parseInteger(perCustomer),
           active,
         };
 
@@ -357,6 +373,14 @@ function DiscountForm(props: {
             inputMode="numeric"
             value={usageLimit}
             onChange={(event) => setUsageLimit(event.target.value)}
+          />
+        </Field>
+        <Field label={t.usageLimitPerCustomer}>
+          <input
+            className="sk-input"
+            inputMode="numeric"
+            value={perCustomer}
+            onChange={(event) => setPerCustomer(event.target.value)}
           />
         </Field>
       </div>

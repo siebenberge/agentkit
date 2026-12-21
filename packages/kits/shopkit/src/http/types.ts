@@ -124,7 +124,7 @@ export type OrderDto = {
   totals: TotalsDto;
   giftCardTotal: number;
   amountDue: number;
-  /** Reminder fees owed on top of `amountDue` (bank transfer). */
+  /** Reminder fees owed on top of `amountDue`. */
   reminderFee: number;
   refundedTotal: number;
   /** Unpaid and can be paid online now. */

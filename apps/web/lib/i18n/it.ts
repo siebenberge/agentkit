@@ -555,7 +555,7 @@ export const it: Dict = {
       },
       WEBHOOK_INVALID: {
         cause:
-          'Un webhook non ha potuto essere verificato: transazione sconosciuta, importo o valuta diversi, oppure il corpo non è JSON.',
+          'Un webhook non ha potuto essere verificato: transazione sconosciuta, riferimento diverso, oppure il corpo non è JSON valido.',
         fix: 'Fai puntare il webhook del fornitore (formato JSON) a `…/webhook` e usa la stessa istanza e la stessa chiave API del kit. Le richieste falsificate finiscono qui di proposito.',
       },
       BUSY: {
@@ -686,7 +686,8 @@ export const it: Dict = {
         fix: 'Mostra l’ordine, oppure inizia un nuovo carrello.',
       },
       'shopkit.DISCOUNT_INVALID': {
-        cause: 'Codice sconto sconosciuto, scaduto, inattivo o esaurito.',
+        cause:
+          'Codice sconto sconosciuto, scaduto, inattivo o esaurito – in totale o per questo cliente (`usageLimitPerCustomer`).',
         fix: 'Controlla il codice nel back office (`list_discounts`).',
       },
       'shopkit.DISCOUNT_NOT_APPLICABLE': {
@@ -704,8 +705,9 @@ export const it: Dict = {
         fix: 'Imposta `email` nei dettagli del carrello (`updateCartDetails()`).',
       },
       'shopkit.ADDRESS_REQUIRED': {
-        cause: 'Gli articoli fisici richiedono un indirizzo di consegna.',
-        fix: 'Imposta `shippingAddress` nei dettagli del carrello.',
+        cause:
+          'Gli articoli fisici richiedono un indirizzo di consegna, l’acquisto su fattura un indirizzo di fatturazione completo (anche con ritiro).',
+        fix: 'Imposta `shippingAddress` o `billingAddress` nei dettagli del carrello.',
       },
       'shopkit.SHIPPING_RATE_REQUIRED': {
         cause: 'Articoli fisici, ma nessuna modalità di spedizione scelta.',
@@ -738,7 +740,7 @@ export const it: Dict = {
       },
       'shopkit.AMOUNT_CHANGED': {
         cause:
-          'L’importo dovuto è diverso da quello confermato dal cliente (`expectedAmount`), ad esempio perché è cambiato un prezzo, uno sconto o la spedizione. Non è stato addebitato nulla.',
+          'L’importo dovuto è diverso da quello confermato dal cliente (`expectedAmount`, al checkout `expectedTotal`), ad esempio perché è cambiato un prezzo, uno sconto o la spedizione. Non è stato addebitato nulla.',
         fix: 'Ricalcola l’ordine (`quoteOrder` / `quote_order`), mostra al cliente il nuovo importo e ordina di nuovo con l’importo confermato.',
       },
       'shopkit.ORDER_NOT_FOUND': {

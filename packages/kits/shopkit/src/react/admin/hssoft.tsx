@@ -335,11 +335,11 @@ export function AdminHsSoft(props: AdminHsSoftProps) {
   const [synced, setSynced] = useState<AdminHsSoftOrdersSummary | null>(null);
   const t = m.hssoft;
 
-  const runImport = async () => {
+  const runImport = async (deactivateMissing = false) => {
     setImported(null);
 
     const result = await importing.run(() =>
-      client.hssoft.importProducts({ force }),
+      client.hssoft.importProducts({ force, deactivateMissing }),
     );
 
     if (result) {
@@ -387,6 +387,21 @@ export function AdminHsSoft(props: AdminHsSoftProps) {
                 deactivated: imported.deactivated,
               })}
             </p>
+            {imported.heldBack > 0 ? (
+              <div className="sk-section">
+                <span className="sk-error">
+                  {interpolate(t.heldBack, { count: imported.heldBack })}
+                </span>
+                <button
+                  type="button"
+                  className="sk-button sk-align-start"
+                  disabled={importing.busy}
+                  onClick={() => void runImport(true)}
+                >
+                  {t.deactivateMissing}
+                </button>
+              </div>
+            ) : null}
             {imported.failed.length > 0 ? (
               <div className="sk-section">
                 <span className="sk-error">

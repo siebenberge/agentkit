@@ -43,6 +43,7 @@ const urls = {
 
 function fakeProvider() {
   const pages: CreateHostedPaymentParams[] = [];
+  const closedPages: string[] = [];
   const refunds: RefundParams[] = [];
   const verified: string[] = [];
   const charges: ChargeTokenParams[] = [];
@@ -72,6 +73,11 @@ function fakeProvider() {
         url: `https://pay.example/${pages.length}`,
         reference: `gw_${pages.length}`,
       });
+    },
+    cancelHostedPayment(reference) {
+      closedPages.push(reference);
+
+      return Promise.resolve();
     },
     async parseWebhook(request, context) {
       const events = (await request.json()) as ProviderEvent[];
@@ -110,7 +116,7 @@ function fakeProvider() {
     },
   };
 
-  return { provider, pages, refunds, verified, charges, state };
+  return { provider, pages, closedPages, refunds, verified, charges, state };
 }
 
 async function setup(overrides: Partial<ShopOptions> = {}) {
@@ -1419,6 +1425,7 @@ describe('orders and jobs', () => {
       email: 'gast@example.ch',
       items: [{ sku: 'BOOK', quantity: 1 }],
       shippingRateId: 'pickup',
+      billingAddress: address,
       paymentMethod: 'invoice',
       urls,
       metadata: { channel: 'mcp', client: 'Claude' },
@@ -1546,7 +1553,7 @@ describe('saved payment methods and orders in one call', () => {
     expect(database.tables.cart).toHaveLength(0);
   });
 
-  it('finds variants by SKU and needs no address for pickup', async () => {
+  it('finds variants by SKU and needs no shipping address for pickup', async () => {
     const { shop } = await setup();
     const result = await shop.placeOrder({
       customerExternalId: null,
@@ -1556,6 +1563,7 @@ describe('saved payment methods and orders in one call', () => {
         { sku: 'BOOK', quantity: 2 },
       ],
       shippingRateId: 'pickup',
+      billingAddress: address,
       paymentMethod: 'invoice',
       urls,
     });
@@ -2107,6 +2115,10 @@ describe('pickup / delivery day', () => {
       { shippingRateId: rate.id },
     );
 
+    await context.shop.updateCartDetails(cart.token, {
+      billingAddress: address,
+    });
+
     return { ...context, cart };
   }
 
@@ -2319,6 +2331,7 @@ describe('pickup / delivery day', () => {
       email: 'anna@example.ch',
       items: [{ variantId: variant(products.book), quantity: 1 }],
       shippingRateId: 'laden',
+      billingAddress: address,
     };
 
     // no day yet: the quote says so, placing fails
@@ -2374,6 +2387,7 @@ describe('pickup / delivery day', () => {
       email: 'anna@example.ch',
       items: [{ variantId: variant(products.book), quantity: 1 }],
       shippingRateId: 'laden',
+      billingAddress: address,
       fulfillmentDate: '2026-10-21',
       paymentMethod: 'invoice',
       urls,
@@ -2655,5 +2669,614 @@ describe('digital downloads', () => {
         downloads: { expiresInDays: 0 },
       }),
     ).toThrow('downloads.expiresInDays');
+  });
+});
+
+describe('payments and refunds the provider reports (0.11)', () => {
+  /** An online order of one pair of shoes, paid as `tx_1`. */
+  async function paidOrder(overrides: Partial<ShopOptions> = {}) {
+    const context = await setup({
+      logger: { info: () => undefined, error: () => undefined },
+      ...overrides,
+    });
+    const cart = await context.readyCart([
+      { variantId: context.variant(context.products.shoe), quantity: 1 },
+    ]);
+    const { order } = await context.shop.checkout({
+      token: cart.token,
+      paymentMethod: 'online',
+      urls,
+    });
+    const referenceId = context.fake.pages[0]!.referenceId;
+
+    const pay = (transactionId = 'tx_1', amount = order.amountDue) =>
+      context.webhook([
+        {
+          type: 'payment.succeeded',
+          referenceId,
+          transactionId,
+          amount,
+          currency: 'CHF',
+        },
+      ]);
+    const refunded = (
+      refundId: string,
+      amount: number,
+      extra: { transactionId?: string; chargeback?: boolean } = {},
+    ) =>
+      context.webhook([
+        {
+          type: 'payment.refunded',
+          referenceId,
+          transactionId: extra.transactionId ?? 'tx_1',
+          refundId,
+          amount,
+          currency: 'CHF',
+          chargeback: extra.chargeback ?? false,
+        },
+      ]);
+
+    return { ...context, order, pay, refunded };
+  }
+
+  it('tells about a payment that does not match or came twice', async () => {
+    const { shop, events, order, pay } = await paidOrder();
+
+    expect((await pay('tx_0', order.amountDue - 1)).status).toBe(200);
+    expect((await shop.getOrder(order.id))?.paymentStatus).toBe('unpaid');
+    await pay('tx_1');
+    await pay('tx_1');
+    await pay('tx_2');
+
+    expect(
+      events.filter((event) => event.type === 'payment.unexpected'),
+    ).toMatchObject([
+      {
+        reason: 'amount_mismatch',
+        transactionId: 'tx_0',
+        amount: order.amountDue - 1,
+        currency: 'CHF',
+      },
+      {
+        reason: 'already_paid',
+        transactionId: 'tx_2',
+        order: { id: order.id },
+      },
+    ]);
+  });
+
+  it('records a refund made in the dashboard once', async () => {
+    const { shop, events, order, pay, refunded } = await paidOrder();
+
+    await pay();
+    await refunded('rf_a', 5_000);
+    await refunded('rf_a', 5_000);
+    // the second payment of an order never counted, nor does its refund
+    await refunded('rf_b', 5_000, { transactionId: 'tx_other' });
+
+    let current = (await shop.getOrder(order.id))!;
+
+    expect(current).toMatchObject({
+      paymentStatus: 'partially_refunded',
+      refundedTotal: 5_000,
+      refunds: [
+        {
+          toPayment: 5_000,
+          method: 'provider',
+          providerRefundId: 'rf_a',
+          taxLines: [{ rateBps: 810 }],
+        },
+      ],
+    });
+
+    await refunded('cb_1', order.total, { chargeback: true });
+    current = (await shop.getOrder(order.id))!;
+
+    expect(current).toMatchObject({
+      paymentStatus: 'refunded',
+      refundedTotal: order.total,
+    });
+    expect(current.refunds[1]).toMatchObject({
+      amount: order.total - 5_000,
+      chargeback: true,
+    });
+    expect(
+      events.filter((event) => event.type === 'order.refunded'),
+    ).toHaveLength(2);
+  });
+
+  it('recognises its own refund', async () => {
+    const { shop, order, pay, refunded, fake } = await paidOrder();
+
+    await pay();
+    await shop.refundOrder({ orderId: order.id, amount: 1_000 });
+    // reported again under the id refundOrder stored
+    await refunded('rf_1', 1_000);
+
+    // the answer got lost: recorded without an id until it is reported
+    fake.state.failRefund = 'unknown';
+    await expect(
+      shop.refundOrder({ orderId: order.id, amount: 2_000 }),
+    ).rejects.toMatchObject({ code: 'PROVIDER_UNAVAILABLE' });
+    await refunded('rf_late', 2_000);
+
+    expect(await shop.getOrder(order.id)).toMatchObject({
+      refundedTotal: 3_000,
+      refunds: [{ providerRefundId: 'rf_1' }, { providerRefundId: 'rf_late' }],
+    });
+  });
+
+  it('splits the VAT of refunds over the rates, exactly in total', async () => {
+    const { shop, products, variant, readyCart } = await setup();
+    const cart = await readyCart([
+      { variantId: variant(products.shoe), quantity: 1 },
+      { variantId: variant(products.book), quantity: 1 },
+      { variantId: variant(products.voucher), quantity: 1 },
+    ]);
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'invoice',
+    });
+
+    await shop.markPaid({ orderId: order.id });
+    for (const amount of [3_333, 7_777, 1]) {
+      await shop.refundOrder({ orderId: order.id, amount });
+    }
+    const { order: refunded } = await shop.refundOrder({ orderId: order.id });
+
+    for (const line of order.taxLines.filter((each) => each.rateBps > 0)) {
+      const parts = refunded.refunds.flatMap((refund) =>
+        refund.taxLines!.filter((each) => each.rateBps === line.rateBps),
+      );
+      const sum = (key: 'net' | 'tax' | 'gross') =>
+        parts.reduce((acc, part) => acc + part[key], 0);
+
+      expect({
+        net: sum('net'),
+        tax: sum('tax'),
+        gross: sum('gross'),
+      }).toEqual({ net: line.net, tax: line.tax, gross: line.gross });
+    }
+    expect(refunded.refunds.at(-1)!.fromIssuedGiftCards).toBe(5_000);
+  });
+
+  it('closes payment pages that must not be paid any more', async () => {
+    const { shop, order, pay, fake } = await paidOrder();
+
+    expect(fake.pages[0]!.expiresInMinutes).toBe(24 * 60);
+
+    // a new page replaces the first one
+    await shop.payOrder({ orderId: order.id, urls });
+    expect(fake.closedPages).toEqual(['gw_1']);
+
+    // the first page was paid after all: the second one is closed
+    await pay();
+    expect(fake.closedPages).toEqual(['gw_1', 'gw_2']);
+  });
+
+  it('leaves the page alone that was just paid', async () => {
+    const { pay, fake } = await paidOrder();
+
+    await pay();
+    expect(fake.closedPages).toEqual([]);
+  });
+
+  it('closes the page of canceled orders and of a bank transfer', async () => {
+    const { shop, order, fake, readyCart, products, variant } =
+      await paidOrder();
+
+    await shop.cancelOrder({ orderId: order.id });
+    expect(fake.closedPages).toEqual(['gw_1']);
+
+    const cart = await readyCart([
+      { variantId: variant(products.book), quantity: 1 },
+    ]);
+    const { order: invoice } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'invoice',
+    });
+
+    await shop.payOrder({ orderId: invoice.id, urls });
+    // invoice orders do not expire, neither does their page
+    expect(fake.pages.at(-1)!.expiresInMinutes).toBeUndefined();
+    await shop.markPaid({ orderId: invoice.id });
+    expect(fake.closedPages).toEqual(['gw_1', 'gw_2']);
+  });
+
+  it('collects reminder fees online', async () => {
+    const { shop, clock, products, variant, readyCart, fake, webhook } =
+      await setup({ invoice: { reminderFees: [0, 2_000] } });
+    const place = async () => {
+      const cart = await readyCart([
+        { variantId: variant(products.book), quantity: 1 },
+      ]);
+
+      return (
+        await shop.checkout({ token: cart.token, paymentMethod: 'invoice' })
+      ).order;
+    };
+    const [first, second] = [await place(), await place()];
+
+    await shop.payOrder({ orderId: second.id, urls });
+    const oldPage = fake.pages[0]!;
+
+    clock.now = new Date(clock.now.getTime() + 40 * DAY);
+    await shop.runDue();
+    expect(fake.closedPages).toEqual([]);
+    clock.now = new Date(clock.now.getTime() + 10 * DAY);
+    await shop.runDue();
+    // the open page does not ask for the fee
+    expect(fake.closedPages).toEqual(['gw_1']);
+
+    await shop.payOrder({ orderId: first.id, urls });
+    const page = fake.pages[1]!;
+
+    expect(page.amount).toBe(first.amountDue + 2_000);
+
+    const pay = (referenceId: string, amount: number) =>
+      webhook([
+        {
+          type: 'payment.succeeded',
+          referenceId,
+          transactionId: `tx_${referenceId}`,
+          amount,
+          currency: 'CHF',
+        },
+      ]);
+
+    await pay(page.referenceId, page.amount);
+    // paid on the page from before the reminder: settled, the fee is waived
+    await pay(oldPage.referenceId, oldPage.amount);
+
+    expect(await shop.getOrder(first.id)).toMatchObject({
+      paymentStatus: 'paid',
+      reminderFee: 2_000,
+    });
+    expect(await shop.getOrder(second.id)).toMatchObject({
+      paymentStatus: 'paid',
+      reminderFee: 0,
+    });
+  });
+});
+
+describe('checkout, stock and data (0.11)', () => {
+  it('stops when the total is not the one the customer saw', async () => {
+    const { shop, products, variant, readyCart } = await setup();
+    const cart = await readyCart([
+      { variantId: variant(products.book), quantity: 1 },
+    ]);
+    const { pricing } = await shop.getCartSummary(cart.token);
+    const checkout = () =>
+      shop.checkout({
+        token: cart.token,
+        paymentMethod: 'invoice',
+        expectedTotal: pricing.total,
+      });
+
+    await shop.updateVariant(variant(products.book), { price: 4_900 });
+    await expect(checkout()).rejects.toMatchObject({ code: 'AMOUNT_CHANGED' });
+    await shop.updateVariant(variant(products.book), { price: 3_900 });
+    expect((await checkout()).type).toBe('placed');
+  });
+
+  it('needs a billing address for an invoice', async () => {
+    const { shop, products, variant } = await setup();
+
+    for (const [product, shippingRateId] of [
+      [products.shoe, 'pickup'],
+      [products.ebook, null],
+    ] as const) {
+      const cart = await shop.createCart();
+
+      await shop.addToCart(cart.token, {
+        variantId: variant(product),
+        quantity: 1,
+      });
+      await shop.updateCartDetails(cart.token, {
+        email: 'anna@example.ch',
+        shippingRateId,
+      });
+      await expect(
+        shop.checkout({ token: cart.token, paymentMethod: 'invoice' }),
+      ).rejects.toMatchObject({ code: 'ADDRESS_REQUIRED' });
+
+      await shop.updateCartDetails(cart.token, { billingAddress: address });
+      expect(
+        (await shop.checkout({ token: cart.token, paymentMethod: 'invoice' }))
+          .type,
+      ).toBe('placed');
+    }
+  });
+
+  it('asks invoice.allow for the amount after gift cards, outside the transaction', async () => {
+    const totals: number[] = [];
+    let inTransaction = false;
+    const database = memoryAdapter();
+    const run = database.transaction!.bind(database);
+
+    database.transaction = (fn) =>
+      run(async (d) => {
+        inTransaction = true;
+        try {
+          return await fn(d);
+        } finally {
+          inTransaction = false;
+        }
+      });
+
+    const { shop, products, variant, readyCart } = await setup({
+      database,
+      invoice: {
+        allow: ({ total }) => {
+          expect(inTransaction).toBe(false);
+          totals.push(total);
+          return total <= 3_000;
+        },
+      },
+    });
+    const card = await shop.issueGiftCard({ amount: 2_000 });
+    const cart = await readyCart([
+      { variantId: variant(products.book), quantity: 1 },
+    ]);
+    const checkout = (giftCardCodes: string[]) =>
+      shop.checkout({
+        token: cart.token,
+        paymentMethod: 'invoice',
+        giftCardCodes,
+      });
+
+    await expect(checkout([])).rejects.toMatchObject({
+      code: 'PAYMENT_METHOD_UNAVAILABLE',
+    });
+
+    const { order } = await checkout([card.code]);
+
+    expect(order.amountDue).toBe(2_800);
+    expect(totals.at(-1)).toBe(2_800);
+  });
+
+  it('reads country names and refuses unknown ones', async () => {
+    const { shop } = await setup();
+    const cart = await shop.createCart();
+    const country = async (value: string) =>
+      (
+        await shop.updateCartDetails(cart.token, {
+          shippingAddress: { ...address, country: value },
+        })
+      ).shippingAddress?.country;
+
+    expect(await country('Schweiz')).toBe('CH');
+    expect(await country('ÖSTERREICH')).toBe('AT');
+    expect(await country('de')).toBe('DE');
+    await expect(country('CHE')).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+  });
+
+  it('gives back only the stock an order took', async () => {
+    const { shop, products, variant, readyCart, stockOf } = await setup();
+    const shoe = variant(products.shoe);
+
+    await shop.updateVariant(shoe, { trackStock: false });
+    const cart = await readyCart([{ variantId: shoe, quantity: 3 }]);
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'invoice',
+    });
+
+    await shop.updateVariant(shoe, { trackStock: true });
+    await shop.cancelOrder({ orderId: order.id });
+
+    expect(order.lines[0]!.stockTaken).toBe(false);
+    expect(await stockOf(shoe)).toBe(5);
+  });
+
+  it('refunds a voucher whose gift card was disabled first', async () => {
+    const { shop, products, variant, readyCart, database } = await setup();
+    const cart = await readyCart([
+      { variantId: variant(products.voucher), quantity: 1 },
+    ]);
+    const { order } = await shop.checkout({
+      token: cart.token,
+      paymentMethod: 'invoice',
+    });
+
+    await shop.markPaid({ orderId: order.id });
+    const [card] = await shop.listGiftCards({ orderId: order.id });
+
+    await shop.disableGiftCard(card!.id);
+    const { order: refunded } = await shop.refundOrder({ orderId: order.id });
+
+    expect(refunded.paymentStatus).toBe('refunded');
+    expect(
+      await database.findOne('giftCard', [{ field: 'id', value: card!.id }]),
+    ).toMatchObject({ balance: 0, status: 'disabled' });
+  });
+
+  it('keeps the days between reminders after a cron outage', async () => {
+    const { shop, products, variant, readyCart, clock } = await setup();
+    const cart = await readyCart([
+      { variantId: variant(products.book), quantity: 1 },
+    ]);
+
+    await shop.checkout({ token: cart.token, paymentMethod: 'invoice' });
+
+    const run = async (days: number) => {
+      clock.now = new Date(clock.now.getTime() + days * DAY);
+
+      return (await shop.runDue()).reminders;
+    };
+
+    // reminders were due 40 and 50 days after the order
+    expect(await run(60)).toBe(1);
+    expect(await run(1)).toBe(0);
+    expect(await run(9)).toBe(1);
+    expect(await run(30)).toBe(0);
+  });
+
+  it('refuses invalid limits, names, SKUs and weights', async () => {
+    const { shop, products, variant } = await setup();
+    const invalid = { code: 'INVALID_INPUT' };
+    const discount = await shop.createDiscount({
+      code: 'ZEHN',
+      type: 'percent',
+      value: 1_000,
+    });
+
+    for (const usageLimit of [0, -1, 1.5]) {
+      await expect(
+        shop.createDiscount({
+          code: 'NEU',
+          type: 'percent',
+          value: 1_000,
+          usageLimit,
+        }),
+      ).rejects.toMatchObject(invalid);
+      await expect(
+        shop.updateDiscount(discount.id, { usageLimit }),
+      ).rejects.toMatchObject(invalid);
+      await expect(
+        shop.updateDiscount(discount.id, { usageLimitPerCustomer: usageLimit }),
+      ).rejects.toMatchObject(invalid);
+    }
+    await expect(
+      shop.updateProduct(products.shoe.id, { name: ' ' }),
+    ).rejects.toMatchObject(invalid);
+    await expect(
+      shop.updateVariant(variant(products.shoe), { sku: ' ' }),
+    ).rejects.toMatchObject(invalid);
+    await expect(
+      shop.updateVariant(variant(products.shoe), { weightGrams: -1 }),
+    ).rejects.toMatchObject(invalid);
+  });
+
+  it('limits a code per customer', async () => {
+    const { shop, products, variant, readyCart } = await setup();
+
+    await shop.createDiscount({
+      code: 'EINMAL',
+      type: 'percent',
+      value: 1_000,
+      usageLimitPerCustomer: 1,
+    });
+
+    const items = [{ variantId: variant(products.book), quantity: 1 }];
+    const [first, second, other] = [
+      await readyCart(items),
+      await readyCart(items),
+      await readyCart(items, { email: 'beat@example.ch' }),
+    ];
+    const place = async (token: string) => {
+      const { order } = await shop.checkout({
+        token,
+        paymentMethod: 'invoice',
+      });
+
+      return order;
+    };
+
+    for (const cart of [first, second, other]) {
+      await shop.applyDiscountCode(cart.token, 'EINMAL');
+    }
+
+    const order = await place(first.token);
+
+    await expect(place(second.token)).rejects.toMatchObject({
+      code: 'DISCOUNT_INVALID',
+    });
+    await expect(
+      shop.applyDiscountCode(second.token, 'EINMAL'),
+    ).rejects.toMatchObject({ code: 'DISCOUNT_INVALID' });
+    expect((await place(other.token)).discountCode).toBe('EINMAL');
+
+    // a canceled order gives the use back
+    await shop.cancelOrder({ orderId: order.id });
+    expect((await place(second.token)).discountCode).toBe('EINMAL');
+  });
+
+  it('reads products and discounts in pages', async () => {
+    const { shop, clock } = await setup();
+    const all = (await shop.listProducts()).map((product) => product.id);
+    const page = async (offset: number) =>
+      (await shop.listProducts({ limit: 3, offset })).map(({ id }) => id);
+
+    expect([...(await page(0)), ...(await page(3))]).toEqual(all);
+
+    for (const code of ['A1', 'A2', 'A3']) {
+      clock.now = new Date(clock.now.getTime() + 1_000);
+      await shop.createDiscount({ code, type: 'fixed', value: 100 });
+    }
+    expect(
+      (await shop.listDiscounts({ limit: 1, offset: 1 })).map(
+        ({ code }) => code,
+      ),
+    ).toEqual(['A2']);
+  });
+
+  it('deletes the data of a customer but keeps the bookkeeping', async () => {
+    const { shop, products, variant, readyCart, clock, database } =
+      await setup();
+    const items = [{ variantId: variant(products.book), quantity: 1 }];
+    const old = await shop.checkout({
+      token: (await readyCart(items)).token,
+      paymentMethod: 'invoice',
+      customerExternalId: 'user_1',
+    });
+
+    await shop.markPaid({ orderId: old.order.id });
+    await shop.markShipped({ orderId: old.order.id });
+    clock.now = new Date(clock.now.getTime() + 365 * DAY);
+
+    const recent = await shop.checkout({
+      token: (await readyCart(items)).token,
+      paymentMethod: 'invoice',
+      customerExternalId: 'user_1',
+    });
+
+    await readyCart(items);
+    await database.create('paymentMethod', {
+      id: 'pm_1',
+      customerExternalId: 'user_1',
+      provider: 'fake',
+      token: 'secret',
+      status: 'active',
+      brand: 'Visa',
+      last4: '4242',
+      expiry: '12/30',
+      createdAt: clock.now,
+      updatedAt: clock.now,
+    });
+
+    await expect(shop.deleteCustomerData({})).rejects.toMatchObject({
+      code: 'INVALID_INPUT',
+    });
+    expect(
+      await shop.deleteCustomerData({
+        customerExternalId: 'user_1',
+        email: 'Anna@example.ch',
+        anonymizeOrdersBefore: new Date(clock.now.getTime() - DAY),
+      }),
+    ).toEqual({
+      carts: 3,
+      paymentMethods: 1,
+      anonymizedOrders: 1,
+      keptOrders: 1,
+    });
+
+    expect(await shop.getOrder(old.order.id)).toMatchObject({
+      email: '',
+      customerExternalId: null,
+      shippingAddress: null,
+      billingAddress: null,
+      total: old.order.total,
+    });
+    expect((await shop.getOrder(recent.order.id))?.email).toBe(
+      'anna@example.ch',
+    );
+    expect(await shop.listPaymentMethods('user_1')).toEqual([]);
+    expect(JSON.stringify(database.tables.paymentMethod)).not.toContain(
+      'secret',
+    );
+    expect(JSON.stringify(database.tables.cart)).not.toContain('Bahnhof');
   });
 });

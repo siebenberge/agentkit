@@ -501,7 +501,7 @@ export function customerTools(context: ToolsContext): McpTool[] {
       name: 'pay_order',
       title: 'Pay an order',
       description:
-        'Pays an unpaid order of the customer (a canceled payment page, or an invoice paid online): a new payment link, or a charge of the saved payment method (after the customer confirmed the amount, passed as expectedAmount).',
+        'Pays an unpaid order of the customer (a canceled payment page, or an invoice paid online): a new payment link, or a charge of the saved payment method (after the customer confirmed the amount – amountDue plus reminderFee of get_my_order – passed as expectedAmount).',
       inputSchema: {
         type: 'object',
         properties: {
@@ -800,6 +800,8 @@ function publicOrder(order: Order) {
     taxTotal: order.taxTotal,
     total: order.total,
     amountDue: order.amountDue,
+    // owed on top of amountDue; paying the order costs both
+    reminderFee: order.reminderFee ?? 0,
     note: order.note,
     dueAt: order.dueAt,
     paidAt: order.paidAt,

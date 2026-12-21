@@ -359,10 +359,14 @@ export function shopTools(shop: Shop): McpTool[] {
       name: 'list_products',
       title: 'List products',
       description:
-        'Products with their variants (id, SKU, price in minor units, stock, status).',
+        'Products with their variants (id, SKU, price in minor units, stock, status). All of them, or a page with limit and offset.',
       inputSchema: {
         type: 'object',
-        properties: { status: list(PRODUCT_STATUSES) },
+        properties: {
+          status: list(PRODUCT_STATUSES),
+          limit: { type: 'integer', minimum: 1, maximum: 100 },
+          offset: { type: 'integer', minimum: 0, default: 0 },
+        },
         additionalProperties: false,
       },
       annotations: { readOnlyHint: true },
@@ -370,6 +374,11 @@ export function shopTools(shop: Shop): McpTool[] {
         products: await shop.listProducts({
           status: optionalList(args, 'status', PRODUCT_STATUSES),
           includeArchivedVariants: true,
+          limit:
+            optionalInteger(args, 'limit', { min: 1, max: 100 }) ?? undefined,
+          offset:
+            optionalInteger(args, 'offset', { min: 0, max: 100_000 }) ??
+            undefined,
         }),
       }),
     },
@@ -416,10 +425,25 @@ export function shopTools(shop: Shop): McpTool[] {
       name: 'list_discounts',
       title: 'List discount codes',
       description:
-        'Discount codes with type, value (percent in basis points, fixed in minor units), validity, usage and whether they are active.',
-      inputSchema: { type: 'object', additionalProperties: false },
+        'Discount codes with type, value (percent in basis points, fixed in minor units), validity, usage, limits (in total and per customer) and whether they are active. All of them, or a page with limit and offset.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          limit: { type: 'integer', minimum: 1, maximum: 100 },
+          offset: { type: 'integer', minimum: 0, default: 0 },
+        },
+        additionalProperties: false,
+      },
       annotations: { readOnlyHint: true },
-      run: async () => ({ discounts: await shop.listDiscounts() }),
+      run: async (args) => ({
+        discounts: await shop.listDiscounts({
+          limit:
+            optionalInteger(args, 'limit', { min: 1, max: 100 }) ?? undefined,
+          offset:
+            optionalInteger(args, 'offset', { min: 0, max: 100_000 }) ??
+            undefined,
+        }),
+      }),
     },
     {
       name: 'set_discount_active',
@@ -626,6 +650,12 @@ export function hsSoftTools(hssoft: HsSoftSync): McpTool[] {
             default: false,
             description: 'Write unchanged articles and load images again.',
           },
+          deactivateMissing: {
+            type: 'boolean',
+            default: false,
+            description:
+              'Deactivate missing products even if most of the catalog is missing in HS-Soft (`summary.heldBack`). Only after the user confirmed that those articles are really gone.',
+          },
         },
         additionalProperties: false,
       },
@@ -633,6 +663,8 @@ export function hsSoftTools(hssoft: HsSoftSync): McpTool[] {
       run: async (args) => ({
         summary: await hssoft.importProducts({
           force: optionalBoolean(args, 'force') ?? false,
+          deactivateMissing:
+            optionalBoolean(args, 'deactivateMissing') ?? false,
         }),
       }),
     },

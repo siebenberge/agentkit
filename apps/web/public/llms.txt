@@ -61,6 +61,10 @@ database table and component – is in `docs/` of the package (also in
   `<OrderHistory />`, `useCart()`. Config: `createShop({ database, provider,
   shipping: { rates }, tax })`; cron `runDue()` releases unpaid orders and
   sends payment reminders; invoice orders are booked from camt.053 / camt.054.
+  Refunds and chargebacks made at the provider are recorded, payments that
+  settle no order reported (`payment.unexpected`). Discount codes can be limited
+  per customer; `deleteCustomerData()` answers deletion requests. An invoice
+  needs a complete billing address, also for pickup.
   Signed-in customers can save their payment method (card, TWINT) while
   paying (`savePaymentMethod`, in `<Checkout>` a checkbox) and pay later
   orders with it, no payment page

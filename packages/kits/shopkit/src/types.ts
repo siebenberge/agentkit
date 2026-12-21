@@ -139,6 +139,11 @@ export type Discount = {
   endsAt: Date | null;
   /** Orders the code may be used for (`null` → unlimited). */
   usageLimit: number | null;
+  /**
+   * Orders per customer (signed-in id or email address, `null` → unlimited;
+   * `null` or missing in rows before 0.11).
+   */
+  usageLimitPerCustomer: number | null;
   /** Orders using it now (expired and canceled orders give it back). */
   usageCount: number;
   active: boolean;
@@ -252,6 +257,11 @@ export type OrderLine = {
   weightGrams: number;
   /** Files of a digital product, as they were when the order was placed. */
   downloads?: ProductDownload[];
+  /**
+   * Whether the units were taken from the stock – `false` for variants that
+   * were not tracked then (missing in orders before 0.11).
+   */
+  stockTaken?: boolean;
 };
 
 export type OrderShipping = {
@@ -296,6 +306,13 @@ export type OrderRefund = {
   method: 'provider' | 'manual' | 'gift_card';
   providerRefundId: string | null;
   reason: string | null;
+  /**
+   * The order's VAT that goes back with this refund, per rate (missing in
+   * refunds before 0.11).
+   */
+  taxLines?: TaxLine[];
+  /** The card holder's bank took the payment back (chargeback, since 0.11). */
+  chargeback?: true;
   createdAt: string;
 };
 
@@ -352,6 +369,11 @@ export type Order = {
   paymentAttempts: number;
   paymentUrl: string | null;
   /**
+   * The provider's reference of the payment page that is open now; `null`
+   * without one, or missing in rows before 0.11.
+   */
+  paymentPageReference: string | null;
+  /**
    * How the money came in: through the provider (refunds go back through
    * it) or recorded by hand (bank transfer, cash). `null` while unpaid or
    * when gift cards covered everything.
@@ -368,7 +390,7 @@ export type Order = {
   remindersSent: number;
   /**
    * Reminder fees charged so far (`invoice.reminderFees`), owed on top of
-   * `amountDue` by bank transfer; `0` or missing before 0.9.
+   * `amountDue`; `0` or missing before 0.9.
    */
   reminderFee: number;
   nextReminderAt: Date | null;
@@ -421,6 +443,12 @@ export type ModelMap = {
 
 export type ModelName = keyof ModelMap;
 
+/**
+ * - `already_paid`: the order was paid before (paid twice);
+ * - `amount_mismatch`: less than the amount due, or another currency.
+ */
+export type UnexpectedPaymentReason = 'already_paid' | 'amount_mismatch';
+
 export type ShopEvent =
   /** Invoice and free orders are placed right away, online ones once paid. */
   | { type: 'order.placed'; order: Order }
@@ -437,6 +465,18 @@ export type ShopEvent =
    * stock is not reserved any more – refund it or ship by hand.
    */
   | { type: 'order.late_payment'; order: Order }
+  /**
+   * An online payment that settles no order – usually to be refunded with
+   * the provider. `order` is the one it was meant for (unchanged).
+   */
+  | {
+      type: 'payment.unexpected';
+      order: Order;
+      transactionId: string;
+      amount: number;
+      currency: string;
+      reason: UnexpectedPaymentReason;
+    }
   | { type: 'gift_card.issued'; giftCard: GiftCard; order: Order | null }
   /** A customer saved a payment method while paying `order`. */
   | { type: 'payment_method.saved'; paymentMethod: PaymentMethod; order: Order }

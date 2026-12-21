@@ -9,6 +9,7 @@ export {
   type CheckoutParams,
   type CheckoutPaymentMethod,
   type CheckoutResult,
+  type CustomerDataDeletion,
   type DiscountInput,
   type FulfillmentDateContext,
   type InvoiceEligibility,
@@ -40,6 +41,7 @@ export type {
 export { matchesWhere } from './adapter';
 export {
   isDomesticAddress,
+  normalizeCountry,
   splitStreet,
   type AddressCheck,
   type AddressCheckStatus,

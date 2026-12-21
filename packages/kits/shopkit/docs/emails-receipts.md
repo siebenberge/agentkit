@@ -17,8 +17,8 @@ invoice / receipt with VAT per rate, the Swiss QR-bill, the bank import
 ### `createEmailNotifier()`
 
 An `onEvent` handler for `createShop()`: it emails customers about their
-orders and, optionally, the shop about new orders, late payments and low
-stock. Every email has HTML (inline styles, mail-client safe, all text
+orders and, optionally, the shop about new orders, late and unexpected
+payments and low stock. Every email has HTML (inline styles, mail-client safe, all text
 escaped) and a text part. You send it with your mailer.
 
 ```ts
@@ -62,27 +62,29 @@ onEvent: async (event) => {
 | `locale` | `(order) => string` | the order's language | Language of the customer emails. |
 | `merchant.email` | `string` | – | Address of the shop's copies. Without `merchant` none are sent. |
 | `merchant.locale` | `string` | German | Language of the shop's copies. |
-| `merchant.events` | `('newOrder' \| 'latePayment' \| 'lowStock')[]` | all three | Which copies. |
+| `merchant.events` | `('newOrder' \| 'latePayment' \| 'lowStock' \| 'unexpectedPayment')[]` | all four | Which copies (`MerchantEmailEvent`). |
 | `accentColor` | `string` | `#111827` | Button color (CSS color). |
 | `theme` | `EmailTheme` | – | Your shop's look, see below. |
 | `messages` | `MessageOverrides` | – | Your own wording of `email` (and `receipt.methods`), see [Texts](#texts-and-languages). |
 
 All link functions may be async. The notifier awaits `send`: an error of
 your mailer is thrown from the handler (what the shop does with it:
-[Events](events.md)).
+[Events](events.md)). One email that fails does not hold back the others of
+the same event, e.g. the shop's copy (0.11); several errors are thrown as one
+`AggregateError`.
 
 ### Emails and their events
 
 | Email | Event | Sent when | Button | Details |
 |---|---|---|---|---|
-| Confirmation (`orderPlaced`) | `order.placed` | Online orders once paid, orders with nothing to pay at once | `links.order` | Lines, order number, total, pickup point or delivery address, pickup / delivery day |
-| Confirmation with invoice (`orderPlacedInvoice`) | `order.placed` | Invoice orders, at once | `links.receipt` | Lines, order number, total, amount due, due date, pickup / delivery |
-| Payment received (`orderPaid`) | `order.paid` | Invoice orders only (an online order is confirmed and paid at once – one email) | `links.receipt` | Order number, amount |
+| Confirmation (`orderPlaced`) | `order.placed` | Online orders once paid, orders with nothing to pay at once | `links.order` | Lines, order number, how the total comes about (subtotal, discount, shipping, VAT on net prices, rounding – 0.11), total, pickup point or delivery address, pickup / delivery day |
+| Confirmation with invoice (`orderPlacedInvoice`) | `order.placed` | Invoice orders, at once | `links.receipt` | Lines, order number, subtotal to total as above, amount due, due date, pickup / delivery |
+| Payment received (`orderPaid`) | `order.paid` | Invoice orders only (an online order is confirmed and paid at once – one email) | `links.receipt` | Order number, reminder fee if one was owed (0.11), amount |
 | Downloads (`downloadsReady`) | `order.paid` | Orders with files of digital products, once paid (also online orders, after the confirmation) | `links.downloads`, else `links.order` | Order number, lines with files |
 | Shipped (`orderShipped`) | `order.shipped` | Delivery | `trackingUrl`, else `links.order` | Order number, tracking number, delivery day |
 | Ready for pickup (`orderReady`) | `order.shipped` | Pickup rate | `links.order` | Order number, pickup day |
 | Canceled (`orderCanceled`) | `order.canceled` | Always | `links.order` | Order number |
-| Refund (`orderRefunded`) | `order.refunded` | Each refund | `links.order` | Order number, refunded amount |
+| Refund (`orderRefunded`) | `order.refunded` | Each refund, not a chargeback | `links.order` | Order number, refunded amount |
 | Payment reminder (`paymentReminder`) | `order.payment_reminder` | Invoice past its due date (each level) | `links.receipt` | Order number, amount due |
 | Gift card (`giftCardIssued`) | `gift_card.issued` | Bought gift card once paid, or issued by hand with a recipient | `links.shop` | Code (`ABCD-2345-EFGH-6789`), value, valid until |
 
@@ -90,7 +92,7 @@ your mailer is thrown from the handler (what the shop does with it:
   card's `recipientEmail`, else the buyer; a card issued by hand without a
   recipient sends nothing.
 - Greeting: «Hello {{customerName}}» – the billing name, else the shipping
-  name, else the part of the email before `@`.
+  name, else the part of the email before `@` (an empty name counts as none).
 - When the button's link is `null`, the email is not sent.
 - No email for `order.delivered`, `order.expired`, `payment_method.saved`.
 
@@ -100,6 +102,7 @@ The shop's copies (`merchant`, no greeting and no customer footer):
 |---|---|---|---|
 | `newOrder` | `order.placed` | «New order 261015-K3M9P – CHF 48.00»: who and how (online / invoice), lines, customer with email and phone, total, pickup or delivery with day, the customer's note | `links.admin` |
 | `latePayment` | `order.late_payment` | A payment arrived for an expired or canceled order – its stock is not reserved: fulfil by hand or refund | `links.admin` |
+| `unexpectedPayment` (0.11) | `payment.unexpected` | A payment that settles no order: paid twice, or another amount or currency – with amount and transaction id | `links.admin` |
 | `lowStock` | `stock.low` | Product, variant, SKU and units left | – |
 
 The events in detail: [Events](events.md).

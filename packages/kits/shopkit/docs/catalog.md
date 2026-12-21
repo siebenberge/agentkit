@@ -232,7 +232,8 @@ Stock goes back to the variants when:
 
 Each happens once: the order's `reserved` flag goes to `false`, so a cancel
 after a restocking refund (or the other way round) does not count the units
-twice. Untracked variants are left alone; a variant deleted from the
+twice. Only units the order took from the stock go back (0.11): untracked
+variants are left alone, also when you start tracking them meanwhile; a variant deleted from the
 database is skipped.
 
 ### Setting stock
@@ -296,8 +297,9 @@ patch)` changes everything but the stock.
 
 ### listProducts and getProduct
 
-`listProducts({ status?, includeArchivedVariants? })` – products with their
-variants, ordered by `sortOrder`, then name. `status` takes one status or a
+`listProducts({ status?, includeArchivedVariants?, limit?, offset? })` –
+products with their variants, ordered by `sortOrder`, then name; all without
+`limit` (paging since 0.11). `status` takes one status or a
 list; without it every product is listed.
 
 `getProduct(idOrSlug, { includeArchivedVariants? })` – one product or

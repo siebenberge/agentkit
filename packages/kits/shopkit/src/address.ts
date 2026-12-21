@@ -68,6 +68,43 @@ export function splitStreet(line: string): {
   return { street: value, houseNumber: null };
 }
 
+/** Country names customers and agents type instead of the ISO code. */
+const COUNTRY_NAMES: Record<string, string> = {
+  schweiz: 'CH',
+  suisse: 'CH',
+  svizzera: 'CH',
+  svizra: 'CH',
+  switzerland: 'CH',
+  liechtenstein: 'LI',
+  deutschland: 'DE',
+  germany: 'DE',
+  allemagne: 'DE',
+  germania: 'DE',
+  österreich: 'AT',
+  oesterreich: 'AT',
+  austria: 'AT',
+  autriche: 'AT',
+  frankreich: 'FR',
+  france: 'FR',
+  francia: 'FR',
+  italien: 'IT',
+  italy: 'IT',
+  italie: 'IT',
+  italia: 'IT',
+};
+
+/**
+ * ISO 3166 alpha-2 code of a country given as code or name (`ch`, `Schweiz`
+ * → `CH`), `null` for any other text.
+ */
+export function normalizeCountry(country: string): string | null {
+  const value = country.trim();
+
+  if (/^[a-z]{2}$/i.test(value)) return value.toUpperCase();
+
+  return COUNTRY_NAMES[value.toLowerCase()] ?? null;
+}
+
 /** Swiss Post serves addresses of Switzerland and Liechtenstein. */
 export function isDomesticAddress(address: Pick<Address, 'country'>) {
   const country = (address.country ?? 'CH').toUpperCase();
