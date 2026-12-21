@@ -13,6 +13,7 @@ import {
   Check,
   FeedbackText,
   Field,
+  LoadMore,
   Pending,
   type Tone,
   cx,
@@ -21,6 +22,7 @@ import {
   percent,
   useAction,
   useLoad,
+  usePages,
 } from './ui';
 
 type Filter = 'all' | 'unpaid' | 'toShip' | 'shipped' | 'closed';
@@ -49,7 +51,9 @@ function fulfillmentDay(order: AdminOrder, date: (value: string) => string) {
 
 function customerName(order: AdminOrder) {
   return (
-    order.billingAddress?.name ?? order.shippingAddress?.name ?? order.email
+    [order.billingAddress?.name, order.shippingAddress?.name].find((name) =>
+      name?.trim(),
+    ) ?? order.email
   );
 }
 
@@ -115,30 +119,26 @@ export function AdminOrders(props: AdminOrdersProps) {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const [day, setDay] = useState('');
-  const [more, setMore] = useState<AdminOrder[]>([]);
-  const [hasMore, setHasMore] = useState(false);
   const t = m.orders;
 
-  const fetchPage = (offset: number) => {
-    const term = query.trim();
+  const pages = usePages(
+    (page) => {
+      const term = query.trim();
 
-    return client.orders({
-      ...FILTERS[filter],
-      ...(term.includes('@') ? { email: term } : term ? { number: term } : {}),
-      ...(day ? { fulfillmentDate: day } : {}),
-      limit: pageSize,
-      offset,
-    });
-  };
-
-  const { data, error, reload } = useLoad(async () => {
-    const page = await fetchPage(0);
-
-    setMore([]);
-    setHasMore(page.length === pageSize);
-
-    return page;
-  }, [client, filter, query, day, pageSize]);
+      return client.orders({
+        ...FILTERS[filter],
+        ...(term.includes('@')
+          ? { email: term }
+          : term
+            ? { number: term }
+            : {}),
+        ...(day ? { fulfillmentDate: day } : {}),
+        ...page,
+      });
+    },
+    pageSize,
+    [client, filter, query, day],
+  );
 
   if (selected) {
     return (
@@ -147,14 +147,14 @@ export function AdminOrders(props: AdminOrdersProps) {
         orderId={selected}
         onBack={() => {
           setSelected(null);
-          reload();
+          pages.reload();
         }}
         onChange={props.onChange}
       />
     );
   }
 
-  const orders = data ? [...data, ...more] : null;
+  const orders = pages.rows;
 
   return (
     <div className={cx('sk-root sk-admin-orders', props.className)}>
@@ -206,8 +206,8 @@ export function AdminOrders(props: AdminOrdersProps) {
         </label>
       </div>
 
-      {!orders ? (
-        <Pending error={error} />
+      {!orders || pages.error ? (
+        <Pending error={pages.error} />
       ) : orders.length === 0 ? (
         <p className="sk-muted">{t.empty}</p>
       ) : (
@@ -271,20 +271,7 @@ export function AdminOrders(props: AdminOrdersProps) {
         </div>
       )}
 
-      {orders && hasMore ? (
-        <button
-          type="button"
-          className="sk-button sk-align-start"
-          onClick={() =>
-            void fetchPage(orders.length).then((page) => {
-              setMore((current) => [...current, ...page]);
-              setHasMore(page.length === pageSize);
-            })
-          }
-        >
-          {m.common.loadMore}
-        </button>
-      ) : null}
+      {pages.error ? null : <LoadMore pages={pages} />}
     </div>
   );
 }
@@ -323,6 +310,7 @@ function OrderTotals(props: { order: AdminOrder }) {
   const t = m.totals;
   const format = (amount: number) => money(amount, order.currency);
   const taxed = order.taxLines.filter((line) => line.tax > 0);
+  const reminderFee = order.reminderFee ?? 0;
   const vat = (included: boolean) =>
     taxed.map((line) => (
       <div
@@ -361,8 +349,9 @@ function OrderTotals(props: { order: AdminOrder }) {
       {order.giftCardTotal > 0
         ? row(t.giftCards, `– ${format(order.giftCardTotal)}`)
         : null}
-      {order.giftCardTotal > 0
-        ? row(t.amountDue, format(order.amountDue), 'sk-total')
+      {reminderFee > 0 ? row(t.reminderFee, format(reminderFee)) : null}
+      {order.giftCardTotal > 0 || reminderFee > 0
+        ? row(t.amountDue, format(order.amountDue + reminderFee), 'sk-total')
         : null}
       {order.refundedTotal > 0
         ? row(t.refunded, `– ${format(order.refundedTotal)}`)
@@ -468,7 +457,11 @@ export function AdminOrderDetail(props: AdminOrderDetailProps) {
     cancel: t.actions.cancel,
     refund: t.actions.refund,
   };
-  const refundable = order.total - order.refundedTotal;
+  const refundable =
+    order.total -
+    // went back to the gift cards when the unpaid order was released
+    (order.giftCardsReleased ? order.giftCardTotal : 0) -
+    order.refundedTotal;
   const format = (amount: number) => money(amount, order.currency);
 
   const submit = async (action: Action) => {
@@ -898,8 +891,21 @@ export function AdminOrderDetail(props: AdminOrderDetailProps) {
                       payment: format(refund.toPayment),
                       giftCards: format(refund.toGiftCards),
                     })}
+                    {refund.chargeback ? ` · ${t.chargeback}` : ''}
                     {refund.reason ? ` · ${refund.reason}` : ''}
                   </div>
+                  {refund.taxLines?.length ? (
+                    <div className="sk-muted">
+                      {refund.taxLines
+                        .map((line) =>
+                          interpolate(t.refundVat, {
+                            rate: (line.rateBps / 100).toFixed(1),
+                            amount: format(line.tax),
+                          }),
+                        )
+                        .join(' · ')}
+                    </div>
+                  ) : null}
                 </div>
               </li>
             ))}

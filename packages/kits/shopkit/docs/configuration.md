@@ -224,10 +224,11 @@ placed + `dueDays` days.
 
 `number[]`, default `[]`. Fee per reminder level in minor units, without
 VAT: `[0, 2000]` = first reminder free, CHF 20.00 with the second. Added to
-`order.reminderFee` and owed on top of `amountDue` by bank transfer: the
-reminder email, the invoice and its QR-bill show the new amount, and
-`reconcileBankPayments()` reports a payment without the fee as
-`underpaid`. An online payment of the order covers `amountDue` only.
+`order.reminderFee` and owed on top of `amountDue`: the reminder email, the
+invoice and its QR-bill show the new amount, and `reconcileBankPayments()`
+reports a payment without the fee as `underpaid`. Since 0.11 a new payment
+page and a charge of a saved payment method ask for the fee too (until 0.10
+only for `amountDue`).
 
 ### invoice.allow
 
@@ -247,9 +248,11 @@ invoice: {
 },
 ```
 
-It runs for every cart summary and again inside the checkout with the
-amount that is really due; `false` there fails with
-`PAYMENT_METHOD_UNAVAILABLE`.
+It runs for every cart summary and again at checkout with the amount that is
+really due; `false` there fails with `PAYMENT_METHOD_UNAVAILABLE`. Since 0.11
+it runs before the checkout's database transaction, so it may query the
+database itself. An invoice also needs a complete billing address
+([checkout](cart-checkout.md#invoice)).
 
 ### checkout.expiresInHours
 

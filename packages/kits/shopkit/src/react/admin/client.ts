@@ -83,7 +83,9 @@ export function createShopAdminClient(options: ShopAdminClientOptions) {
 
   return {
     // ---------------------------------------------------------- products
-    products: () => request<AdminProduct[]>('/products'),
+    /** All products, or one page of them (`limit`, `offset`). */
+    products: (query: { limit?: number; offset?: number } = {}) =>
+      request<AdminProduct[]>('/products', { query: strings(query) }),
     product: (productId: string) =>
       request<AdminProduct>(`/products/${id(productId)}`),
     createProduct: (
@@ -112,7 +114,9 @@ export function createShopAdminClient(options: ShopAdminClientOptions) {
       }),
 
     // ---------------------------------------------------------- discounts
-    discounts: () => request<AdminDiscount[]>('/discounts'),
+    /** All codes, or one page of them (`limit`, `offset`). */
+    discounts: (query: { limit?: number; offset?: number } = {}) =>
+      request<AdminDiscount[]>('/discounts', { query: strings(query) }),
     createDiscount: (input: AdminDiscountInput) =>
       request<AdminDiscount>('/discounts', { body: input }),
     updateDiscount: (
@@ -189,8 +193,9 @@ export function createShopAdminClient(options: ShopAdminClientOptions) {
     // only with `hssoft` on `createShopAdminHandler` (else 404)
     hssoft: {
       /** Articles of WaWiAssist → products; `force` writes unchanged ones too. */
-      importProducts: (input: { force?: boolean } = {}) =>
-        request<AdminHsSoftImportSummary>('/hssoft/import', { body: input }),
+      importProducts: (
+        input: { force?: boolean; deactivateMissing?: boolean } = {},
+      ) => request<AdminHsSoftImportSummary>('/hssoft/import', { body: input }),
       /** Orders that are due (retries) go to WaWiAssist. */
       syncOrders: () =>
         request<AdminHsSoftOrdersSummary>('/hssoft/sync', { body: {} }),

@@ -24,6 +24,7 @@ const card = await shop.issueGiftCard({ amount: 5_000, note: 'Kulanz' }); // CHF
 | `startsAt` | `Date \| null` | `null` | Valid from |
 | `endsAt` | `Date \| null` | `null` | Valid until (exclusive) |
 | `usageLimit` | `number \| null` | `null` (unlimited) | Orders the code may be used for |
+| `usageLimitPerCustomer` | `number \| null` | `null` (unlimited) | Orders each customer may use it for (0.11), see [per customer](#limit-per-customer) |
 | `usageCount` | `number` | `0` | Orders holding it now |
 | `active` | `boolean` | `true` | Switch it off without deleting it |
 
@@ -94,13 +95,22 @@ gives it back:
 
 Refunds do not give a usage back.
 
+### Limit per customer
+
+`usageLimitPerCustomer: 1` is a welcome code: one order per customer (0.11).
+Counted are the pending and confirmed orders with the code of the signed-in
+customer and of the email address – expired and canceled ones do not count.
+Over the limit the code fails with `DISCOUNT_INVALID`: when it is applied, and
+again at checkout, where the email is known for sure. Guests are recognised by
+their email only; another address is another customer.
+
 ### Managing codes
 
 | Method | Does |
 |---|---|
 | `createDiscount(input)` | Creates a code |
-| `updateDiscount(discountId, patch)` | Changes `value`, `minSubtotal`, `productIds`, `startsAt`, `endsAt`, `usageLimit`, `active` – not `code` or `type` |
-| `listDiscounts()` | All codes, newest first |
+| `updateDiscount(discountId, patch)` | Changes `value`, `minSubtotal`, `productIds`, `startsAt`, `endsAt`, `usageLimit`, `usageLimitPerCustomer`, `active` – not `code` or `type` |
+| `listDiscounts({ limit?, offset? })` | All codes or a page of them (0.11), newest first |
 
 ```ts
 await shop.updateDiscount(discount.id, { active: false });
@@ -189,7 +199,8 @@ characters are not looked up). Storefront: `POST /gift-cards/balance`
 ### Disable
 
 `disableGiftCard(giftCardId)` sets `status: 'disabled'`: the card can no
-longer pay, its balance stays recorded. `GIFT_CARD_INVALID` for an unknown
+longer pay, its balance stays recorded and can still be refunded with the
+order that bought it (0.11). `GIFT_CARD_INVALID` for an unknown
 id.
 
 ### Listing

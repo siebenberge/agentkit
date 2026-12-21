@@ -22,6 +22,7 @@ import {
   createSwissPost,
 } from '../../swisspost';
 import { createShopAdminClient } from './client';
+import { AdminDiscounts } from './discounts';
 import { ShopAdminProvider } from './provider';
 import { ShopAdmin } from './shop-admin';
 
@@ -129,6 +130,7 @@ async function setup(
     await shop.updateCartDetails(cart.token, {
       email: 'anna@example.ch',
       shippingAddress: address,
+      billingAddress: address,
       shippingRateId: rate,
       ...day,
     });
@@ -435,6 +437,78 @@ describe('back office components', () => {
     });
   });
 
+  it('asks for the products of a discount instead of taking all', async () => {
+    const { shop, ui } = await setup();
+
+    ui(<ShopAdmin initialSection="discounts" />);
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Neuer Rabattcode' }),
+    );
+    fireEvent.change(screen.getByLabelText('Code'), {
+      target: { value: 'KAFFEE' },
+    });
+    fireEvent.change(screen.getByLabelText(/^Rabatt in/), {
+      target: { value: '10' },
+    });
+    fireEvent.change(screen.getByLabelText(/pro Kund/), {
+      target: { value: '1' },
+    });
+    fireEvent.click(screen.getByLabelText('Alle Produkte'));
+    fireEvent.click(screen.getByRole('button', { name: 'Erstellen' }));
+
+    expect(
+      await screen.findByText(/^Wähle mindestens ein Produkt/),
+    ).toBeTruthy();
+    expect(await shop.listDiscounts()).toHaveLength(1);
+
+    fireEvent.click(await screen.findByLabelText('Kaffee'));
+    fireEvent.click(screen.getByRole('button', { name: 'Erstellen' }));
+
+    await waitFor(async () =>
+      expect(await shop.listDiscounts()).toHaveLength(2),
+    );
+    expect(
+      (await shop.listDiscounts()).find((entry) => entry.code === 'KAFFEE'),
+    ).toMatchObject({
+      productIds: [expect.any(String)],
+      usageLimitPerCustomer: 1,
+    });
+  });
+
+  it('loads long lists page by page', async () => {
+    const { shop, client, ui } = await setup();
+
+    for (let index = 0; index < 4; index++) {
+      await shop.createDiscount({
+        code: `CODE${index}`,
+        type: 'percent',
+        value: 500,
+      });
+    }
+
+    ui(<AdminDiscounts pageSize={2} />);
+
+    const more = await screen.findByRole('button', { name: 'Mehr laden' });
+    const codes = () => screen.queryAllByText(/^(ZEHN|CODE\d)$/);
+
+    expect(codes()).toHaveLength(2);
+
+    // an error keeps the rows and the button
+    const discounts = client.discounts;
+
+    client.discounts = () => Promise.reject(new Error('offline'));
+    fireEvent.click(more);
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(codes()).toHaveLength(2);
+
+    client.discounts = discounts;
+    fireEvent.click(screen.getByRole('button', { name: 'Mehr laden' }));
+    await waitFor(() => expect(codes()).toHaveLength(4));
+    fireEvent.click(screen.getByRole('button', { name: 'Mehr laden' }));
+    await waitFor(() => expect(codes()).toHaveLength(5));
+    expect(screen.queryByRole('button', { name: 'Mehr laden' })).toBeNull();
+  });
+
   it('issues and disables gift cards', async () => {
     const { shop, ui } = await setup();
 
@@ -526,15 +600,21 @@ describe('HS-Soft plugin in the back office', () => {
   function fakeHsSoft(calls: string[]) {
     return (shop: Shop, database: ReturnType<typeof memoryAdapter>) =>
       ({
-        importProducts: (params: { force?: boolean }) => {
-          calls.push(`import force=${params.force === true}`);
+        importProducts: (params: {
+          force?: boolean;
+          deactivateMissing?: boolean;
+        }) => {
+          calls.push(
+            `import force=${params.force === true}${params.deactivateMissing ? ' deactivateMissing' : ''}`,
+          );
 
           return Promise.resolve({
             loaded: 3,
             created: 1,
             updated: 1,
             unchanged: 1,
-            deactivated: 0,
+            deactivated: params.deactivateMissing ? 12 : 0,
+            heldBack: params.deactivateMissing ? 0 : 12,
             skipped: [{ articleId: 9, articleNumber: 'A9', reason: 'dough' }],
             failed: [],
           });
@@ -625,6 +705,15 @@ describe('HS-Soft plugin in the back office', () => {
 
     expect(await screen.findByText(/^2 gesendet/)).toBeTruthy();
     expect(calls).toEqual(['import force=true', 'sync']);
+
+    // most of the catalog is missing: deactivated only on request
+    expect(screen.getByText(/^12 importierte Artikel fehlen/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Trotzdem deaktivieren' }),
+    );
+    expect(await screen.findByText(/12 deaktiviert\.$/)).toBeTruthy();
+    expect(screen.queryByText(/importierte Artikel fehlen/)).toBeNull();
+    expect(calls.at(-1)).toBe('import force=true deactivateMissing');
   });
 
   it('sends an order that is not in WaWiAssist yet', async () => {

@@ -25,6 +25,7 @@ import {
   HttpError,
   html,
   json,
+  pathSegment,
   readBody,
   requireJson,
   text,
@@ -80,10 +81,11 @@ const FULFILLMENT_STATUSES: FulfillmentStatus[] = [
  * as JSON (dates as ISO strings).
  *
  * Routes (relative to `basePath`):
- * - `GET  /products`, `POST /products` (with `variants`), `POST /products/:id`
+ * - `GET  /products?limit=&offset=`, `POST /products` (with `variants`),
+ *   `POST /products/:id`
  * - `POST /products/:id/variants`, `POST /variants/:id`
  * - `POST /variants/:id/stock` `{ delta }` or `{ stock }`
- * - `GET  /discounts`, `POST /discounts`, `POST /discounts/:id`
+ * - `GET  /discounts?limit=&offset=`, `POST /discounts`, `POST /discounts/:id`
  * - `GET  /gift-cards?orderId=`, `POST /gift-cards` `{ amount, … }`,
  *   `POST /gift-cards/:id/disable`
  * - `GET  /orders?status=&paymentStatus=&fulfillmentStatus=&fulfillmentDate=&number=&email=&limit=&offset=`
@@ -92,7 +94,8 @@ const FULFILLMENT_STATUSES: FulfillmentStatus[] = [
  * - `POST /orders/:id/ship` `{ carrier?, trackingNumber?, trackingUrl? }`
  * - `POST /orders/:id/deliver`, `POST /orders/:id/cancel` `{ reason? }`
  * - `POST /orders/:id/refund` `{ amount?, reason?, restock? }`
- * - with `hssoft`: `POST /hssoft/import` `{ force? }` (products),
+ * - with `hssoft`: `POST /hssoft/import` `{ force?, deactivateMissing? }`
+ *   (products),
  *   `POST /hssoft/sync` (due orders), `POST /orders/:id/hssoft` `{ force? }`,
  *   `POST /products/:id/hssoft-availability` `{ from, to, recurring? }`
  *   (`{}` removes the period)
@@ -110,11 +113,14 @@ export function createShopAdminHandler(options: ShopAdminHandlerOptions) {
     const path = url.pathname.startsWith(basePath)
       ? url.pathname.slice(basePath.length) || '/'
       : url.pathname;
-    const segments = path.split('/').filter(Boolean).map(decodeURIComponent);
-    const [resource, id, action] = segments;
     const get = request.method === 'GET';
 
     try {
+      const [resource, id, action] = path
+        .split('/')
+        .filter(Boolean)
+        .map(pathSegment);
+
       if (request.method === 'POST') requireJson(request);
       else if (!get) throw new HttpError(405, 'METHOD_NOT_ALLOWED');
 
@@ -134,7 +140,10 @@ export function createShopAdminHandler(options: ShopAdminHandlerOptions) {
         case 'products': {
           if (get && !id) {
             return json(
-              await shop.listProducts({ includeArchivedVariants: true }),
+              await shop.listProducts({
+                includeArchivedVariants: true,
+                ...optionalPaging(url),
+              }),
             );
           }
           if (get && id && !action) {
@@ -221,7 +230,9 @@ export function createShopAdminHandler(options: ShopAdminHandlerOptions) {
         }
 
         case 'discounts': {
-          if (get && !id) return json(await shop.listDiscounts());
+          if (get && !id) {
+            return json(await shop.listDiscounts(optionalPaging(url)));
+          }
           if (!get && !id) {
             return json(
               await shop.createDiscount(
@@ -296,6 +307,7 @@ export function createShopAdminHandler(options: ShopAdminHandlerOptions) {
             return json(
               await options.hssoft.importProducts({
                 force: body.force === true,
+                deactivateMissing: body.deactivateMissing === true,
               }),
             );
           }
@@ -457,6 +469,13 @@ function paging(url: URL) {
   }
 
   return { limit, offset };
+}
+
+/** One page when asked for it, everything otherwise. */
+function optionalPaging(url: URL) {
+  return url.searchParams.has('limit') || url.searchParams.has('offset')
+    ? paging(url)
+    : {};
 }
 
 function number(value: unknown) {
@@ -668,6 +687,8 @@ function discountInput(body: Record<string, unknown>, required: boolean) {
   if (body.endsAt !== undefined) input.endsAt = optionalDate(body.endsAt);
   if (body.usageLimit !== undefined)
     input.usageLimit = optionalNumber(body.usageLimit);
+  if (body.usageLimitPerCustomer !== undefined)
+    input.usageLimitPerCustomer = optionalNumber(body.usageLimitPerCustomer);
   if (body.active !== undefined) input.active = body.active === true;
 
   return input;

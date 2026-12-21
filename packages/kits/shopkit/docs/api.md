@@ -92,6 +92,8 @@ Everything but the stock. Errors: `INVALID_INPUT`, `DUPLICATE` (SKU),
 listProducts(params?: {
   status?: ProductStatus | ProductStatus[];
   includeArchivedVariants?: boolean; // default false
+  limit?: number; // 0.11, default: all
+  offset?: number;
 }): Promise<ProductWithVariants[]>
 ```
 
@@ -134,8 +136,9 @@ createDiscount(input: DiscountInput): Promise<Discount>
 ```
 
 `DiscountInput`: `code`, `type`, `value?`, `minSubtotal?`, `productIds?`,
-`startsAt?`, `endsAt?`, `usageLimit?`, `active?`. Errors: `INVALID_INPUT`
-(code, value), `DUPLICATE`.
+`startsAt?`, `endsAt?`, `usageLimit?`, `usageLimitPerCustomer?` (0.11),
+`active?`. Errors: `INVALID_INPUT` (code, value, a limit below 1),
+`DUPLICATE`.
 
 ### updateDiscount
 
@@ -151,10 +154,10 @@ Errors: `DISCOUNT_INVALID` (unknown id), `INVALID_INPUT`.
 ### listDiscounts
 
 ```ts
-listDiscounts(): Promise<Discount[]>
+listDiscounts(params?: { limit?: number; offset?: number }): Promise<Discount[]>
 ```
 
-Newest first.
+Newest first; all without `limit` (paging since 0.11).
 
 ## Gift cards
 
@@ -270,8 +273,8 @@ updateCartDetails(token: string, details: {
 }): Promise<Cart>
 ```
 
-Errors: `INVALID_INPUT` (email, date format), `SHIPPING_RATE_UNAVAILABLE`,
-`FULFILLMENT_DATE_UNAVAILABLE`.
+Errors: `INVALID_INPUT` (email, date format, unknown country),
+`SHIPPING_RATE_UNAVAILABLE`, `FULFILLMENT_DATE_UNAVAILABLE`.
 
 ### claimCart
 
@@ -304,6 +307,7 @@ type CheckoutParams = {
   customerExternalId?: string | null; // overrides the cart's
   savePaymentMethod?: boolean;
   metadata?: Record<string, unknown>; // stored on the order
+  expectedTotal?: number; // total before gift cards the customer saw (0.11)
 };
 type CheckoutResult =
   | { type: 'redirect'; url: string; order: Order }
@@ -315,7 +319,8 @@ type OrderRedirectUrls =
 
 Errors: `CART_NOT_FOUND`, `CART_CLOSED`, `NOT_FOR_SALE`, `CART_EMPTY`,
 `EMAIL_REQUIRED`, `SHIPPING_RATE_REQUIRED`, `SHIPPING_RATE_UNAVAILABLE`,
-`ADDRESS_REQUIRED`, `FULFILLMENT_DATE_REQUIRED`,
+`ADDRESS_REQUIRED` (also an invoice without a complete billing address),
+`AMOUNT_CHANGED` (`expectedTotal`), `FULFILLMENT_DATE_REQUIRED`,
 `FULFILLMENT_DATE_UNAVAILABLE`, `DISCOUNT_INVALID`,
 `DISCOUNT_NOT_APPLICABLE`, `INVALID_INPUT` (more than 5 gift cards, no
 `urls`), `PAYMENT_METHOD_UNAVAILABLE`, `OUT_OF_STOCK`, `GIFT_CARD_INVALID`,
@@ -334,7 +339,8 @@ payOrder(params: {
 }): Promise<{ url: string }>
 ```
 
-A new payment page for an unpaid `pending` or `confirmed` order. Errors:
+A new payment page for an unpaid `pending` or `confirmed` order, over
+`amountDue + reminderFee`; the previous page is closed. Errors:
 `ORDER_NOT_FOUND`, `INVALID_STATE` (paid, released, nothing due, a charge
 in flight), `PAYMENT_METHOD_UNAVAILABLE`, `PROVIDER_UNAVAILABLE`, `BUSY`.
 
@@ -391,7 +397,7 @@ payOrderWithSavedMethod(params: {
   orderId: string;
   customerExternalId: string;
   paymentMethodId?: string | null; // default: the active one
-  expectedAmount?: number;
+  expectedAmount?: number; // compared with amountDue + reminderFee
 }): Promise<SavedMethodPayment>
 
 type SavedMethodPayment =
@@ -468,7 +474,8 @@ listOrders(query?: OrderQuery): Promise<Order[]>
 
 `OrderQuery`: `customerExternalId?`, `email?`, `number?`, `status?`,
 `paymentStatus?`, `fulfillmentStatus?` (one value or a list),
-`createdAfter?`, `fulfillmentDate?`, `limit?` (default 50), `offset?`.
+`createdAfter?`, `updatedAfter?` (0.11), `fulfillmentDate?`, `limit?`
+(default 50), `offset?`.
 Newest first.
 
 ### updateOrderMetadata
@@ -554,6 +561,27 @@ paid), `REFUND_TOO_HIGH`, `PROVIDER_UNAVAILABLE` (the provider refused and the
 refund was taken back, or the outcome is unknown and it stays recorded),
 `BUSY`. Events: `order.refunded`.
 
+### deleteCustomerData
+
+```ts
+deleteCustomerData(params: {
+  customerExternalId?: string | null;
+  email?: string | null;
+  anonymizeOrdersBefore?: Date; // default: orders stay as they are
+}): Promise<CustomerDataDeletion>
+
+type CustomerDataDeletion = {
+  carts: number;
+  paymentMethods: number;
+  anonymizedOrders: number;
+  keptOrders: number;
+};
+```
+
+Deletes a customer's personal data (0.11); cannot be undone. Errors:
+`INVALID_INPUT` (neither id nor email). See
+[customer data](orders.md#deletecustomerdata).
+
 ## Payments and jobs
 
 ### handleWebhook
@@ -570,7 +598,8 @@ Never throws: `200` `{ received: true, events }` (processed or irrelevant),
 (`beforeVerify` refused; `Retry-After`), `500` (try again later).
 `createShopHandler` mounts it at `POST /webhook` ([http](http.md#webhook)).
 Events: `order.placed`, `order.paid`, `gift_card.issued`,
-`order.late_payment`, `payment_method.saved`.
+`order.late_payment`, `payment_method.saved`, `order.refunded`,
+`payment.unexpected`.
 
 ### applyProviderEvent
 
@@ -641,11 +670,11 @@ import { ERRORS_URL, ShopError, errorDocsUrl, isShopError, type ShopErrorCode } 
 | `CART_EMPTY`, `CART_CLOSED` | Nothing to order; the cart was checked out or abandoned |
 | `DISCOUNT_INVALID`, `DISCOUNT_NOT_APPLICABLE` | Code unusable; cart does not qualify |
 | `GIFT_CARD_INVALID` | Gift card unknown, disabled, expired, empty |
-| `EMAIL_REQUIRED`, `ADDRESS_REQUIRED` | Missing in the cart |
+| `EMAIL_REQUIRED`, `ADDRESS_REQUIRED` | Missing in the cart; an invoice without a complete billing address |
 | `SHIPPING_RATE_REQUIRED`, `SHIPPING_RATE_UNAVAILABLE` | No rate; unknown or not offered rate |
 | `FULFILLMENT_DATE_REQUIRED`, `FULFILLMENT_DATE_UNAVAILABLE` | Day / window missing; not offered (any more) |
 | `PAYMENT_METHOD_UNAVAILABLE`, `PAYMENT_METHOD_NOT_FOUND` | Method not offered; no saved payment method |
-| `AMOUNT_CHANGED` | Amount due differs from the confirmed one |
+| `AMOUNT_CHANGED` | Amount due (or total) differs from the confirmed one |
 | `INVALID_STATE` | The order's status does not allow it |
 | `REFUND_TOO_HIGH` | More than is left to refund |
 | `PROVIDER_UNAVAILABLE` | Payment page or refund failed at the provider |
@@ -690,6 +719,8 @@ import { allocate, priceOrder, roundToFive, shippingAmount } from '@agentkit.ch/
   houseNumber: '12a' }`; also `12 rue du Lac`, `Via Serafino Balestra 9 A`.
   Without a number the whole line is the street.
 - `isDomesticAddress(address)` – country `CH` or `LI` (default `CH`).
+- `normalizeCountry(country)` – ISO code of a code or name (`Schweiz` →
+  `CH`; Switzerland and its neighbours), `null` for other text (0.11).
 - Types `AddressLookup` (`localities`, `streets`, `houseNumbers`, `check`),
   `AddressCheck`, `AddressCheckStatus` (`valid`, `corrected`, `invalid`,
   `unavailable`), `PostalLocality` – the contract of `addressLookup` in
@@ -717,7 +748,7 @@ Engine types: `ShopOptions`, `Shop`, `Logger`, `RateLimitDecision`,
 `CartLineView`, `ShippingOption`, `CartRequirement`, `CartSummary`,
 `OrderItemInput`, `OrderInput`, `OrderQuote`, `PlaceOrderResult`,
 `SavedMethodPayment`, `PaymentMethodView`, `BankReconciliation`,
-`RunDueSummary`, `OrderQuery`; `BankPayment` of `/camt`.
+`RunDueSummary`, `CustomerDataDeletion`, `OrderQuery`; `BankPayment` of `/camt`.
 
 Domain types (plain data): `Locale`, `Product`, `ProductKind`,
 `ProductStatus`, `ProductTranslations`, `Variant`, `Address`, `Cart`,
@@ -725,6 +756,7 @@ Domain types (plain data): `Locale`, `Product`, `ProductKind`,
 `ShippingRate`, `FulfillmentSchedule`, `Weekday`, `Order`, `OrderStatus`,
 `PaymentStatus`, `FulfillmentStatus`, `OrderPaymentMethod`, `OrderLine`,
 `OrderShipping`, `TaxLine`, `AppliedGiftCard`, `OrderRefund`,
-`PaymentMethod`, `ModelMap`, `ModelName`, `ShopEvent`.
+`PaymentMethod`, `ModelMap`, `ModelName`, `ShopEvent`,
+`UnexpectedPaymentReason`.
 
 The context of `allowFulfillmentDate` is `FulfillmentDateContext`.

@@ -10,6 +10,7 @@ import {
   Badge,
   FeedbackText,
   Field,
+  LoadMore,
   Pending,
   type Tone,
   cx,
@@ -17,7 +18,7 @@ import {
   invalidInput,
   parseMoney,
   useAction,
-  useLoad,
+  usePages,
 } from './ui';
 
 type CardState = 'active' | 'disabled' | 'empty' | 'expired';
@@ -49,8 +50,6 @@ export type AdminGiftCardsProps = {
 export function AdminGiftCards(props: AdminGiftCardsProps) {
   const { client, m, money, date, currency } = useShopAdmin();
   const pageSize = props.pageSize ?? 50;
-  const [more, setMore] = useState<AdminGiftCard[]>([]);
-  const [hasMore, setHasMore] = useState(false);
   const [issuing, setIssuing] = useState(false);
   const [issued, setIssued] = useState<AdminGiftCard | null>(null);
   const [copied, setCopied] = useState(false);
@@ -63,16 +62,8 @@ export function AdminGiftCards(props: AdminGiftCardsProps) {
   const t = m.giftCards;
   const now = Date.now();
 
-  const { data, setData, error, reload } = useLoad(async () => {
-    const page = await client.giftCards({ limit: pageSize });
-
-    setMore([]);
-    setHasMore(page.length === pageSize);
-
-    return page;
-  }, [client, pageSize]);
-
-  const cards = data ? [...data, ...more] : null;
+  const pages = usePages((page) => client.giftCards(page), pageSize, [client]);
+  const cards = pages.rows;
 
   const issue = async () => {
     const card = await run(async () => {
@@ -97,7 +88,7 @@ export function AdminGiftCards(props: AdminGiftCardsProps) {
     setExpiresAt('');
     setRecipient('');
     setNote('');
-    reload();
+    pages.reload();
     props.onChange?.();
   };
 
@@ -110,11 +101,7 @@ export function AdminGiftCards(props: AdminGiftCardsProps) {
     setConfirming(null);
     if (!next) return;
 
-    const replace = (list: AdminGiftCard[]) =>
-      list.map((entry) => (entry.id === next.id ? next : entry));
-
-    if (data) setData(replace(data));
-    setMore(replace);
+    pages.replace(next);
     props.onChange?.();
   };
 
@@ -218,8 +205,8 @@ export function AdminGiftCards(props: AdminGiftCardsProps) {
 
       <FeedbackText feedback={feedback} />
 
-      {!cards ? (
-        <Pending error={error} />
+      {!cards || pages.error ? (
+        <Pending error={pages.error} />
       ) : cards.length === 0 ? (
         <p className="sk-muted">{t.empty}</p>
       ) : (
@@ -309,22 +296,7 @@ export function AdminGiftCards(props: AdminGiftCardsProps) {
         </div>
       )}
 
-      {cards && hasMore ? (
-        <button
-          type="button"
-          className="sk-button sk-align-start"
-          onClick={() =>
-            void client
-              .giftCards({ limit: pageSize, offset: cards.length })
-              .then((page) => {
-                setMore((current) => [...current, ...page]);
-                setHasMore(page.length === pageSize);
-              })
-          }
-        >
-          {m.common.loadMore}
-        </button>
-      ) : null}
+      {pages.error ? null : <LoadMore pages={pages} />}
     </div>
   );
 }

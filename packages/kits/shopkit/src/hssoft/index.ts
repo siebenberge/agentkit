@@ -261,7 +261,10 @@ export type HsSoftOrderOptions = {
   maxAttempts?: number;
   /** Wait before the next attempt (default 5 minutes). */
   retryMinutes?: number;
-  /** How far back `syncOrders()` looks (default 7 days). */
+  /**
+   * How far back `syncOrders()` looks (default 7 days): new orders by the
+   * day they were placed or paid, retries by their last attempt.
+   */
   lookbackDays?: number;
   /** An order ended `failed`, `uncertain` or `delete_failed` – e.g. email the shop. */
   onFailure?: (failure: {
@@ -314,6 +317,13 @@ export type HsSoftImportSummary = {
   unchanged: number;
   /** Earlier imports set to draft / archived (`missing`). */
   deactivated: number;
+  /**
+   * Earlier imports missing in HS-Soft that were left as they are: the list
+   * was empty, or most of the catalog was missing from it (at least 10
+   * articles and more than half). `importProducts({ deactivateMissing: true })`
+   * deactivates them.
+   */
+  heldBack: number;
   skipped: {
     articleId: number;
     articleNumber: string;
@@ -343,6 +353,8 @@ const VARIANTS_KEY = 'hssoftVariants';
 const PERIOD_KEY = 'hssoftAvailability';
 const MINUTE = 60 * 1000;
 const DAY = 24 * 60 * MINUTE;
+/** Fewer missing articles are always deactivated (unless none is listed). */
+const MANY_MISSING = 10;
 const STALE_SENDING = 10 * MINUTE;
 const DEFAULT_VAT: Record<number, HsSoftVatRate> = {
   810: 'NORMAL',
@@ -403,6 +415,19 @@ function articlesOf(product: Product) {
   const own = hsSoftProductData(product);
 
   return own ? [own, ...variants] : variants;
+}
+
+/** Whether an imported product (or variant) is still for sale. */
+function isActive(entry: {
+  product: ProductWithVariants;
+  sku: string;
+  variantLevel: boolean;
+}) {
+  return entry.variantLevel
+    ? entry.product.variants.some(
+        (variant) => variant.sku === entry.sku && variant.status === 'active',
+      )
+    : entry.product.status === 'active';
 }
 
 /** Data of the article an order or cart line is (its variant's, else the product's). */
@@ -600,6 +625,8 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
       force?: boolean;
       /** Only these articles (no products are deactivated). */
       articleIds?: number[];
+      /** Deactivate missing products even if most of them are (`heldBack`). */
+      deactivateMissing?: boolean;
     } = {},
   ): Promise<HsSoftImportSummary> {
     if (!params.articleIds && !products.marketingGroupIds?.length) {
@@ -615,6 +642,7 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
       updated: 0,
       unchanged: 0,
       deactivated: 0,
+      heldBack: 0,
       skipped: [],
       failed: [],
     };
@@ -787,9 +815,25 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
     });
 
     if (!params.articleIds && missing !== 'keep' && !keep.has('status')) {
-      for (const [articleId, entry] of byArticle) {
-        if (present.has(articleId)) continue;
+      const gone = [...byArticle].filter(
+        ([articleId, entry]) => !present.has(articleId) && isActive(entry),
+      );
+      const active = [...byArticle.values()].filter(isActive).length;
+      const implausible =
+        gone.length > 0 &&
+        (listed.size === 0 ||
+          (gone.length >= MANY_MISSING && gone.length > active / 2));
 
+      // a wrong group, a filter or a problem in HS-Soft must not empty the shop
+      if (implausible && !params.deactivateMissing) {
+        summary.heldBack = gone.length;
+        logger.error(
+          { loaded: listed.size, missing: gone.length, imported: active },
+          'hssoft: most articles are missing, nothing was deactivated',
+        );
+      }
+
+      for (const [, entry] of summary.heldBack > 0 ? [] : gone) {
         const product = await shop.getProduct(entry.product.id, {
           includeArchivedVariants: true,
         });
@@ -1156,6 +1200,13 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
     }
 
     return orders.filter ? orders.filter(order) : true;
+  }
+
+  /** When the order became one for WaWiAssist: placed, or paid. */
+  function dueSince(order: Order) {
+    return order.paidAt && (when === 'paid' || order.paymentMethod === 'online')
+      ? order.paidAt
+      : order.createdAt;
   }
 
   /**
@@ -1678,7 +1729,9 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
       deleted: 0,
       saturated: false,
     };
-    const createdAfter = new Date(now().getTime() - lookbackMs);
+    // every payment and every attempt changes the order: `updatedAt` also
+    // finds old orders that were paid or tried again only now
+    const since = new Date(now().getTime() - lookbackMs);
     let handled = 0;
 
     const count = (sync: HsSoftOrderSync | null) => {
@@ -1698,7 +1751,7 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
       for (let offset = 0; ; offset += 100) {
         const page = await shop.listOrders({
           status,
-          createdAfter,
+          updatedAfter: since,
           limit: 100,
           offset,
         });
@@ -1709,7 +1762,10 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
             status === 'canceled'
               ? sync?.state === 'synced'
               : sync === null
-                ? eligible(order)
+                ? // no email: made anonymous, long done
+                  order.email !== '' &&
+                  eligible(order) &&
+                  dueSince(order) >= since
                 : (sync.state === 'retry' &&
                     (!sync.nextAttemptAt ||
                       Date.parse(sync.nextAttemptAt) <= now().getTime())) ||

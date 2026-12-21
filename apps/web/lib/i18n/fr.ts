@@ -568,7 +568,7 @@ export const fr: Dict = {
       },
       WEBHOOK_INVALID: {
         cause:
-          'Un webhook n’a pas pu être vérifié : transaction inconnue, montant ou devise différents, ou corps qui n’est pas du JSON.',
+          'Un webhook n’a pas pu être vérifié : transaction inconnue, référence différente, ou corps qui n’est pas du JSON valide.',
         fix: 'Faites pointer le webhook du prestataire (format JSON) vers `…/webhook` et utilisez la même instance et la même clé d’API que le kit. Les requêtes falsifiées s’arrêtent ici volontairement.',
       },
       BUSY: {
@@ -700,7 +700,8 @@ export const fr: Dict = {
         fix: 'Affichez la commande, ou commencez un nouveau panier.',
       },
       'shopkit.DISCOUNT_INVALID': {
-        cause: 'Code de réduction inconnu, expiré, inactif ou épuisé.',
+        cause:
+          'Code de réduction inconnu, expiré, inactif ou épuisé – au total ou pour ce client (`usageLimitPerCustomer`).',
         fix: 'Vérifiez le code dans le back-office (`list_discounts`).',
       },
       'shopkit.DISCOUNT_NOT_APPLICABLE': {
@@ -718,8 +719,9 @@ export const fr: Dict = {
         fix: 'Renseignez `email` dans les détails du panier (`updateCartDetails()`).',
       },
       'shopkit.ADDRESS_REQUIRED': {
-        cause: 'Les articles physiques nécessitent une adresse de livraison.',
-        fix: 'Renseignez `shippingAddress` dans les détails du panier.',
+        cause:
+          'Les articles physiques nécessitent une adresse de livraison, l’achat sur facture une adresse de facturation complète (aussi en cas de retrait).',
+        fix: 'Renseignez `shippingAddress` ou `billingAddress` dans les détails du panier.',
       },
       'shopkit.SHIPPING_RATE_REQUIRED': {
         cause: 'Des articles physiques, mais aucun mode d’envoi choisi.',
@@ -752,7 +754,7 @@ export const fr: Dict = {
       },
       'shopkit.AMOUNT_CHANGED': {
         cause:
-          'Le montant dû diffère de celui confirmé par le client (`expectedAmount`), par exemple parce qu’un prix, un rabais ou la livraison a changé. Rien n’a été débité.',
+          'Le montant dû diffère de celui confirmé par le client (`expectedAmount`, à la commande `expectedTotal`), par exemple parce qu’un prix, un rabais ou la livraison a changé. Rien n’a été débité.',
         fix: 'Recalculez la commande (`quoteOrder` / `quote_order`), montrez le nouveau montant au client et commandez à nouveau avec le montant confirmé.',
       },
       'shopkit.ORDER_NOT_FOUND': {

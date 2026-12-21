@@ -376,4 +376,135 @@ describe('zahlsProvider (shop)', () => {
       }),
     ).rejects.toMatchObject({ outcomeUnknown: true });
   });
+
+  it('rejects bodies that are no notification', async () => {
+    const { fetch, calls } = fakeFetch({});
+    const provider = zahlsProvider({ instance: 'acme', apiKey: 'k', fetch });
+
+    for (const body of [null, 'text', 5]) {
+      await expect(
+        provider.parseWebhook(webhook(body), known),
+      ).rejects.toMatchObject({ code: 'WEBHOOK_INVALID' });
+    }
+
+    await expect(
+      provider.parseWebhook(
+        webhook({ transaction: { id: 1, referenceId: 5 } }),
+        known,
+      ),
+    ).resolves.toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it('lets payment pages expire and deletes them', async () => {
+    const { fetch, calls } = fakeFetch({
+      'POST /v1.0/Gateway/': {
+        status: 200,
+        body: { status: 'success', data: [{ id: 5, link: 'https://pay/5' }] },
+      },
+      'DELETE /v1.0/Gateway/5/': { status: 200, body: { status: 'success' } },
+      'DELETE /v1.0/Gateway/6/': { status: 404, body: { status: 'error' } },
+      'DELETE /v1.0/Gateway/7/': { status: 500, body: { status: 'error' } },
+    });
+    const provider = zahlsProvider({
+      instance: 'acme',
+      apiKey: 'k',
+      fetch,
+    });
+    const page = {
+      mode: 'charge' as const,
+      referenceId: 'so_1_1',
+      amount: 100,
+      currency: 'CHF',
+      purpose: 'Test',
+      customer: { email: 'a@b.ch', name: 'A B' },
+      successUrl: 'https://app/ok',
+      cancelUrl: 'https://app/no',
+      failedUrl: 'https://app/no',
+    };
+
+    await provider.createHostedPayment({ ...page, expiresInMinutes: 1440 });
+    await provider.createHostedPayment(page);
+
+    expect(calls[0]!.body).toMatchObject({ validity: 1440 });
+    expect(calls[1]!.body).not.toHaveProperty('validity');
+
+    await provider.cancelHostedPayment!('5');
+    // gone already
+    await provider.cancelHostedPayment!('6');
+    await expect(provider.cancelHostedPayment!('7')).rejects.toThrow();
+    expect(calls.filter(({ key }) => key.startsWith('DELETE'))).toHaveLength(3);
+  });
+
+  it('reports refunds and chargebacks made at zahls', async () => {
+    const parse = (fields: Record<string, unknown>) => {
+      const { fetch } = fakeFetch({
+        'GET /v1.0/Transaction/77/': {
+          status: 200,
+          body: transaction({
+            referenceId: 'so_1_1',
+            invoice: { currencyAlpha3: 'CHF', totalAmount: 1000 },
+            ...fields,
+          }),
+        },
+      });
+
+      return zahlsProvider({
+        instance: 'acme',
+        apiKey: 'k',
+        fetch,
+      }).parseWebhook(
+        webhook({ transaction: { id: 77, referenceId: 'so_1_1' } }),
+        known,
+      );
+    };
+
+    expect(
+      await parse({
+        status: 'partially-refunded',
+        amount: -400,
+        originalTransactionId: 70,
+      }),
+    ).toEqual([
+      {
+        type: 'payment.refunded',
+        referenceId: 'so_1_1',
+        transactionId: '70',
+        refundId: '77',
+        amount: 400,
+        currency: 'CHF',
+        chargeback: false,
+      },
+    ]);
+    expect(await parse({ status: 'chargeback', amount: 1000 })).toMatchObject([
+      { transactionId: '77', amount: 1000, chargeback: true },
+    ]);
+    // unknown amount: nothing is guessed
+    expect(await parse({ status: 'refunded' })).toEqual([]);
+    expect(await parse({ status: 'refund_pending', amount: 1 })).toEqual([]);
+  });
+
+  it('gives up on a request without an answer: the outcome is unknown', async () => {
+    const provider = zahlsProvider({
+      instance: 'acme',
+      apiKey: 'k',
+      timeoutMs: 10,
+      fetch: (_, init) =>
+        new Promise((_, reject) => {
+          init!.signal!.addEventListener('abort', () =>
+            reject(init!.signal!.reason as Error),
+          );
+        }),
+    });
+
+    await expect(
+      provider.chargeToken!({
+        token: 't',
+        amount: 100,
+        currency: 'CHF',
+        referenceId: 'so_1_1',
+        purpose: 'Test',
+      }),
+    ).resolves.toMatchObject({ status: 'error', notCharged: false });
+  });
 });

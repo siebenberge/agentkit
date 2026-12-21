@@ -85,6 +85,9 @@ export function Totals(props: {
   /** Shipping not chosen yet. */
   shippingPending?: boolean;
   giftCardTotal?: number;
+  /** Reminder fees owed on top (0.11). */
+  reminderFee?: number;
+  /** Shown with `giftCardTotal` or `reminderFee`: what is left to pay. */
   amountDue?: number;
 }) {
   const { m, money } = useShop();
@@ -146,16 +149,63 @@ export function Totals(props: {
           )
         : null}
       {props.giftCardTotal
-        ? [
-            row('gift-cards', t.giftCards, `– ${format(props.giftCardTotal)}`),
-            row('due', t.amountDue, format(props.amountDue ?? 0), 'sk-total'),
-          ]
+        ? row('gift-cards', t.giftCards, `– ${format(props.giftCardTotal)}`)
+        : null}
+      {props.reminderFee
+        ? row('reminder-fee', t.reminderFee, format(props.reminderFee))
+        : null}
+      {props.giftCardTotal || props.reminderFee
+        ? row('due', t.amountDue, format(props.amountDue ?? 0), 'sk-total')
         : null}
     </dl>
   );
 }
 
 // ------------------------------------------------------------ Cart
+
+/**
+ * Quantity of a line, saved with Enter or when the field is left – not while
+ * typing: `12` starts with a `1`, and an emptied field is no 0.
+ */
+function QuantityInput(props: {
+  quantity: number;
+  disabled: boolean;
+  onChange: (quantity: number) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const save = () => {
+    const text = draft?.trim() ?? '';
+    const quantity = Number(text);
+
+    setDraft(null);
+
+    if (
+      text &&
+      Number.isInteger(quantity) &&
+      quantity >= 0 &&
+      quantity !== props.quantity
+    ) {
+      props.onChange(quantity);
+    }
+  };
+
+  return (
+    <input
+      type="number"
+      min={0}
+      max={99}
+      inputMode="numeric"
+      value={draft ?? props.quantity}
+      disabled={props.disabled}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') save();
+      }}
+    />
+  );
+}
 
 export type CartProps = {
   /** Link of the checkout button (or `onCheckout`). */
@@ -227,22 +277,14 @@ export function Cart(props: CartProps) {
             </div>
             <label className="sk-quantity">
               <span className="sk-sr-only">{t.quantity}</span>
-              <input
-                type="number"
-                min={0}
-                max={99}
-                inputMode="numeric"
-                value={item.quantity}
+              <QuantityInput
+                quantity={item.quantity}
                 disabled={state.pending !== null}
-                onChange={(event) => {
-                  const quantity = Number(event.target.value);
-
-                  if (Number.isInteger(quantity) && quantity >= 0) {
-                    void attempt(() =>
-                      state.setQuantity(item.variantId, quantity),
-                    );
-                  }
-                }}
+                onChange={(quantity) =>
+                  void attempt(() =>
+                    state.setQuantity(item.variantId, quantity),
+                  )
+                }
               />
             </label>
             <div className="sk-line-total">
@@ -775,6 +817,8 @@ export function Checkout(props: CheckoutProps) {
       const result = await state.checkout({
         paymentMethod: method ?? 'invoice',
         giftCardCodes: giftCards.map((card) => card.code),
+        // what the button promised, also when the details above changed it
+        expectedTotal: cart.totals.total,
         ...(method === 'online' && cart.savePaymentMethod && savePayment
           ? { savePaymentMethod: true }
           : {}),
@@ -1248,6 +1292,8 @@ export function OrderStatus(props: OrderStatusProps) {
   }
 
   const files = order.lines.flatMap((line) => line.downloads ?? []);
+  const reminderFee =
+    order.paymentStatus === 'unpaid' ? (order.reminderFee ?? 0) : 0;
 
   const pay = async () => {
     setError(null);
@@ -1355,7 +1401,8 @@ export function OrderStatus(props: OrderStatusProps) {
         currency={order.currency}
         requiresShipping={order.shipping !== null}
         giftCardTotal={order.giftCardTotal}
-        amountDue={order.amountDue}
+        reminderFee={reminderFee}
+        amountDue={order.amountDue + reminderFee}
       />
 
       {error ? (

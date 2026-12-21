@@ -23,7 +23,7 @@ export const it: Messages = {
       GIFT_CARD_INVALID:
         'Questo buono regalo non è valido o non ha più credito.',
       EMAIL_REQUIRED: 'Inserisci il tuo indirizzo e-mail.',
-      ADDRESS_REQUIRED: 'Completa l’indirizzo di consegna.',
+      ADDRESS_REQUIRED: 'Completa l’indirizzo.',
       SHIPPING_RATE_REQUIRED: 'Scegli un metodo di spedizione.',
       SHIPPING_RATE_UNAVAILABLE:
         'Questo metodo di spedizione non è disponibile per questo indirizzo.',
@@ -38,6 +38,8 @@ export const it: Messages = {
       DOWNLOAD_UNAVAILABLE: 'Questo download non è (più) disponibile.',
       PROVIDER_UNAVAILABLE:
         'Il fornitore di pagamento al momento non è raggiungibile. Riprova tra qualche minuto.',
+      AMOUNT_CHANGED:
+        'L’importo è cambiato. Controlla il totale e ordina di nuovo.',
       BUSY: 'È già in corso una modifica. Riprova.',
       INVALID_INPUT: 'Controlla i dati inseriti.',
       RATE_LIMITED:
@@ -68,6 +70,7 @@ export const it: Messages = {
       rounding: 'Arrotondamento',
       giftCards: 'Buono regalo',
       total: 'Totale',
+      reminderFee: 'Spese di sollecito',
       amountDue: 'Da pagare',
     },
     checkout: {
@@ -183,6 +186,14 @@ export const it: Messages = {
       latePayment: {
         subject: 'Pagamento dopo la scadenza – ordine {{orderNumber}}',
         body: 'Per l’ordine scaduto o annullato {{orderNumber}} è arrivato un pagamento di {{amount}}. Il magazzino non è più riservato: eseguire l’ordine a mano o rimborsarlo.',
+      },
+      unexpectedPayment: {
+        subject: 'Pagamento inatteso – ordine {{orderNumber}}',
+        body: 'Per l’ordine {{orderNumber}} sono arrivati {{amount}} (transazione {{transactionId}}) che non sono stati registrati: {{reason}} Controlla il pagamento presso il fornitore di pagamenti e rimborsalo se necessario.',
+      },
+      unexpectedReasons: {
+        already_paid: 'L’ordine era già pagato.',
+        amount_mismatch: 'L’importo non corrisponde all’ordine.',
       },
       lowStock: {
         subject: 'Scorte basse: {{product}}',

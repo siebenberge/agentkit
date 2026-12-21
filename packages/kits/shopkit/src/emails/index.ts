@@ -197,21 +197,30 @@ export type EmailNotifierOptions = Omit<RenderEmailOptions, 'locale'> & {
   };
   /** Default: the language the order was placed in. */
   locale?: (order: Order) => MaybePromise<string>;
-  /** Copies for the shop: new orders, late payments, low stock. */
+  /** Copies for the shop: new orders, late and unexpected payments, low stock. */
   merchant?: {
     email: string;
     locale?: string;
-    /** Default: all three. */
-    events?: ('newOrder' | 'latePayment' | 'lowStock')[];
+    /** Default: all four. */
+    events?: MerchantEmailEvent[];
   };
 };
 
+export type MerchantEmailEvent =
+  | 'newOrder'
+  | 'latePayment'
+  | 'lowStock'
+  /** A payment that settles no order: paid twice, another amount (0.11). */
+  | 'unexpectedPayment';
+
+/** An empty name (pickup, agents) counts as none. */
 function customerName(order: Order) {
   return (
-    order.billingAddress?.name ??
-    order.shippingAddress?.name ??
-    order.email.split('@')[0] ??
-    order.email
+    [
+      order.billingAddress?.name,
+      order.shippingAddress?.name,
+      order.email.split('@')[0],
+    ].find((name) => name?.trim()) ?? order.email
   );
 }
 
@@ -233,6 +242,41 @@ function orderLines(order: Order, locale: string | undefined): EmailLine[] {
     quantity: line.quantity,
     total: formatMoney(line.subtotal, order.currency, locale),
   }));
+}
+
+/**
+ * From the order lines to the total: subtotal, discount, shipping, VAT on top
+ * of net prices and rounding – empty when the lines add up to the total.
+ */
+function totalRows(
+  order: Order,
+  m: Messages,
+  locale: string | undefined,
+): [string, string][] {
+  const t = m.receipt;
+  const money = (amount: number) => formatMoney(amount, order.currency, locale);
+  const rows: [string, string][] = [];
+
+  if (order.discountTotal > 0) {
+    rows.push([
+      interpolate(t.discount, { code: order.discountCode ?? '' }).trim(),
+      `– ${money(order.discountTotal)}`,
+    ]);
+  }
+  if (order.shipping && order.shipping.amount > 0) {
+    rows.push([
+      interpolate(t.shipping, { name: order.shipping.name }),
+      money(order.shipping.amount),
+    ]);
+  }
+  if (!order.taxInclusive && order.taxTotal > 0) {
+    rows.push([t.vatAdded, money(order.taxTotal)]);
+  }
+  if (order.rounding !== 0) rows.push([t.rounding, money(order.rounding)]);
+
+  return rows.length > 0
+    ? [[t.subtotal, money(order.itemsSubtotal)], ...rows]
+    : [];
 }
 
 /** Pickup point or delivery address, then the pickup / delivery day. */
@@ -264,12 +308,23 @@ function fulfillmentRows(
   return rows;
 }
 
+function reminderFeeRow(
+  order: Order,
+  m: EmailMessages,
+  money: (amount: number) => string,
+): [string, string][] {
+  return (order.reminderFee ?? 0) > 0
+    ? [[m.labels.reminderFee, money(order.reminderFee)]]
+    : [];
+}
+
 /**
  * `onEvent` handler that emails customers about their orders: confirmation
  * (with the invoice for invoice orders), payment received, shipped / ready
  * for pickup, canceled, refunded, payment reminders, gift card codes and
  * the downloads of digital products.
- * Optionally copies the shop on new orders, late payments and low stock.
+ * Optionally copies the shop on new orders, late and unexpected payments and
+ * low stock.
  *
  * ```ts
  * createShop({ …, onEvent: createEmailNotifier({ shopName, send, links }) })
@@ -277,7 +332,12 @@ function fulfillmentRows(
  */
 export function createEmailNotifier(options: EmailNotifierOptions) {
   const merchantEvents = new Set(
-    options.merchant?.events ?? ['newOrder', 'latePayment', 'lowStock'],
+    options.merchant?.events ?? [
+      'newOrder',
+      'latePayment',
+      'lowStock',
+      'unexpectedPayment',
+    ],
   );
 
   async function toCustomer(event: ShopEvent) {
@@ -288,7 +348,8 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
 
     const order = event.order;
     const locale = options.locale ? await options.locale(order) : order.locale;
-    const m = getMessages(locale, options.messages).email;
+    const messages = getMessages(locale, options.messages);
+    const m = messages.email;
     const money = (amount: number) =>
       formatMoney(amount, order.currency, locale);
     const date = (value: Date) => formatDate(value, locale);
@@ -312,6 +373,7 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
           values.date = order.dueAt ? date(order.dueAt) : '';
           details = [
             orderRow,
+            ...totalRows(order, messages, locale),
             [m.labels.total, money(order.total)],
             [m.labels.amountDue, money(order.amountDue)],
             ...(order.dueAt
@@ -320,7 +382,11 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
           ];
         } else {
           kind = 'orderPlaced';
-          details = [orderRow, [m.labels.total, money(order.total)]];
+          details = [
+            orderRow,
+            ...totalRows(order, messages, locale),
+            [m.labels.total, money(order.total)],
+          ];
         }
 
         details.push(...fulfillment);
@@ -332,7 +398,11 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
 
         kind = 'orderPaid';
         link = 'receipt';
-        details = [orderRow, [m.labels.total, money(order.amountDue)]];
+        details = [
+          orderRow,
+          ...reminderFeeRow(order, m, money),
+          [m.labels.total, money(order.amountDue + (order.reminderFee ?? 0))],
+        ];
         break;
 
       case 'order.shipped':
@@ -349,6 +419,9 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
         break;
 
       case 'order.refunded':
+        // a chargeback came from the customer's bank, not from the shop
+        if (event.refund.chargeback) return;
+
         kind = 'orderRefunded';
         values.amount = money(event.refund.amount);
         details = [orderRow, [m.labels.refund, money(event.refund.amount)]];
@@ -360,14 +433,7 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
         values.date = order.dueAt ? date(order.dueAt) : '';
         details = [
           orderRow,
-          ...((order.reminderFee ?? 0) > 0
-            ? [
-                [m.labels.reminderFee, money(order.reminderFee)] as [
-                  string,
-                  string,
-                ],
-              ]
-            : []),
+          ...reminderFeeRow(order, m, money),
           [
             m.labels.amountDue,
             money(order.amountDue + (order.reminderFee ?? 0)),
@@ -486,7 +552,7 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
     const locale = merchant.locale;
     const m = getMessages(locale, options.messages);
     const copy = m.email.merchant;
-    let kind: 'newOrder' | 'latePayment' | 'lowStock';
+    let kind: MerchantEmailEvent;
     let order: Order | null = null;
     let values: Record<string, string>;
     let details: [string, string][] | undefined;
@@ -512,6 +578,7 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
           copy.labels.customer,
           [customerName(order), order.email, phone].filter(Boolean).join(', '),
         ],
+        ...totalRows(order, m, locale),
         [m.email.labels.total, amount],
         ...fulfillmentRows(order, m.email, locale),
         ...(order.note
@@ -524,6 +591,15 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
       values = {
         orderNumber: order.number,
         amount: formatMoney(order.amountDue, order.currency, locale),
+      };
+    } else if (event.type === 'payment.unexpected') {
+      kind = 'unexpectedPayment';
+      order = event.order;
+      values = {
+        orderNumber: order.number,
+        amount: formatMoney(event.amount, event.currency, locale),
+        transactionId: event.transactionId,
+        reason: copy.unexpectedReasons[event.reason],
       };
     } else if (event.type === 'stock.low') {
       kind = 'lowStock';
@@ -565,8 +641,20 @@ export function createEmailNotifier(options: EmailNotifierOptions) {
   }
 
   return async function notify(event: ShopEvent) {
-    await toCustomer(event);
-    await downloadsEmail(event);
-    await toMerchant(event);
+    const failed: unknown[] = [];
+
+    // one email that cannot be sent must not hold back the others
+    for (const send of [toCustomer, downloadsEmail, toMerchant]) {
+      try {
+        await send(event);
+      } catch (error) {
+        failed.push(error);
+      }
+    }
+
+    if (failed.length === 1) throw failed[0];
+    if (failed.length > 1) {
+      throw new AggregateError(failed, `${failed.length} emails not sent`);
+    }
   };
 }

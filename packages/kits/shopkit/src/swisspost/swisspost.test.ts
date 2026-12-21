@@ -228,6 +228,7 @@ function setup(config: Partial<SwissPostOptions> = {}) {
     await shop.updateCartDetails(cart.token, {
       email: 'anna@example.ch',
       shippingAddress: details.address ?? address,
+      billingAddress: details.address ?? address,
       shippingRateId: details.shippingRateId ?? 'post',
     });
 

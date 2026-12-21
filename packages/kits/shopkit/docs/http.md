@@ -95,7 +95,7 @@ so a leaked token is no use without the customer's session.
   `400 INVALID_JSON`; wrong field types or lengths: `400 INVALID_INPUT`.
 - Responses carry `cache-control: private, no-store` (address suggestions:
   `public, max-age=86400`).
-- Unknown routes: `404 NOT_FOUND`.
+- Unknown routes and malformed paths: `404 NOT_FOUND`.
 
 ### Catalog routes
 
@@ -168,7 +168,7 @@ Errors (with status): `CART_NOT_FOUND` 404, `CART_CLOSED` 409,
 ### Checkout route
 
 **`POST /checkout`**
-`{ paymentMethod: 'online' | 'invoice', giftCardCodes?: string[], savePaymentMethod?: boolean }` with
+`{ paymentMethod: 'online' | 'invoice', giftCardCodes?: string[], savePaymentMethod?: boolean, expectedTotal?: number }` with
 `x-cart-token` → `CheckoutResultDto`. More than 5 gift card codes answer
 `400 INVALID_INPUT`.
 
@@ -186,14 +186,17 @@ or nothing left to pay. Only the first 5 gift card codes are used. The
 customer of `identify` places the order (else the cart's).
 `savePaymentMethod: true` opens the payment page in `charge_and_save` mode
 when the cart says `savePaymentMethod` and `identify` returns a customer;
-otherwise it is ignored. The storefront checkout does not charge a saved
+otherwise it is ignored. `expectedTotal` is the `totals.total` the customer
+saw (0.11, `<Checkout>` sends it): when the total has changed since, the
+answer is `409 AMOUNT_CHANGED` and nothing is ordered. The storefront checkout does not charge a saved
 payment method – that is the customer MCP server or your own code.
 
 Rate limits: `checkout`, and `gift-card` when codes are sent. Errors: those
 of [checkout](api.md#checkout) – `CART_EMPTY` 400, `EMAIL_REQUIRED` 400,
 `ADDRESS_REQUIRED` 400, `SHIPPING_RATE_REQUIRED` 400,
 `FULFILLMENT_DATE_REQUIRED` 400, `PAYMENT_METHOD_UNAVAILABLE` 400,
-`GIFT_CARD_INVALID` 400, `OUT_OF_STOCK` 409, `PROVIDER_UNAVAILABLE` 503,
+`GIFT_CARD_INVALID` 400, `OUT_OF_STOCK` 409, `AMOUNT_CHANGED` 409,
+`PROVIDER_UNAVAILABLE` 503,
 `RATE_LIMITED` 429 …
 
 ### Gift card balance route
@@ -212,7 +215,7 @@ token, for the signed-in customer who owns it. Otherwise
 |---|---|
 | `GET /orders` | The signed-in customer's orders (`pending`, `confirmed`, `canceled`; newest 100) as `OrderDto[]`; `401 UNAUTHORIZED` for guests |
 | `GET /orders/:id?token=` | `OrderDto` |
-| `POST /orders/:id/pay?token=` | `{ url }` – new payment page for an unpaid order (`payOrder`); rate limit route `pay` |
+| `POST /orders/:id/pay?token=` | `{ url }` – new payment page for an unpaid order (`payOrder`), reminder fee included; rate limit route `pay` |
 | `GET /orders/:id/receipt?token=&locale=` | Printable invoice / receipt (HTML; QR-bill for unpaid invoice orders with `paymentSlip`); `404 NOT_FOUND` without `receipts` |
 | `GET /orders/:id/downloads/:line/:file?token=` | `302` to `downloads.url(file, order)` for file `:file` of order line `:line` (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); `403 DOWNLOAD_UNAVAILABLE` until the order is paid and after a full refund or expiry; `404 NOT_FOUND` for an unknown file or without `downloads`; rate limit route `download` |
 
@@ -359,7 +362,7 @@ card codes, so keep this API to staff.
 
 | Route | Body | Answers |
 |---|---|---|
-| `GET /products` | – | All products with all variants (archived included) |
+| `GET /products` | `?limit=&offset=` (0.11) | All products with all variants (archived included), or a page of them |
 | `GET /products/:id` | – | One product (id or slug), `404 PRODUCT_NOT_FOUND` |
 | `POST /products` | `{ slug, name, description?, kind?, status?, taxRateBps?, images?, translations?, sortOrder?, metadata?, variants? }` | `201`, the product with variants |
 | `POST /products/:id` | Product fields to change | The product |
@@ -373,8 +376,8 @@ card codes, so keep this API to staff.
 
 | Route | Body / query | Answers |
 |---|---|---|
-| `GET /discounts` | – | All codes |
-| `POST /discounts` | `{ code, type, value?, minSubtotal?, productIds?, startsAt?, endsAt?, usageLimit?, active? }` | `201`, the code |
+| `GET /discounts` | `?limit=&offset=` (0.11) | All codes, or a page of them |
+| `POST /discounts` | `{ code, type, value?, minSubtotal?, productIds?, startsAt?, endsAt?, usageLimit?, usageLimitPerCustomer?, active? }` | `201`, the code |
 | `POST /discounts/:id` | Fields to change (not `code`, `type`) | The code |
 | `GET /gift-cards` | `?orderId=&limit=&offset=` | Gift cards, newest first |
 | `POST /gift-cards` | `{ amount, expiresAt?, recipientEmail?, note? }` | `201`, the card with its full code |

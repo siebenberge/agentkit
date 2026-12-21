@@ -254,6 +254,7 @@ describe('createShopHandler', () => {
     cart = await client.addItem(cart.token, variantId, 1);
     cart = await client.updateDetails(cart.token, {
       email: 'anna@example.ch',
+      billingAddress: address,
       shippingRateId: 'laden',
     });
 
@@ -498,7 +499,10 @@ describe('createShopHandler', () => {
     // the same cart comes back on another device
     expect((await client.createCart()).token).toBe(cart.token);
 
-    cart = await client.updateDetails(cart.token, { shippingRateId: 'pickup' });
+    cart = await client.updateDetails(cart.token, {
+      billingAddress: address,
+      shippingRateId: 'pickup',
+    });
 
     const result = await client.checkout(cart.token, {
       paymentMethod: 'invoice',
@@ -613,6 +617,87 @@ describe('createShopHandler', () => {
     await expect(
       client.checkout(cart.token, { paymentMethod: 'invoice' }),
     ).rejects.toMatchObject({ code: 'CART_EMPTY' });
+  });
+
+  it('answers malformed paths with 404', async () => {
+    const { handler, adminCall } = await setup();
+
+    for (const path of ['/cart/%E0%A4%A', '/products/%']) {
+      const response = await handler(
+        new Request(`https://shop.example/api/shop${path}`),
+      );
+
+      expect(response.status).toBe(404);
+    }
+
+    expect((await adminCall('/orders/%E0%A4%A')).status).toBe(404);
+  });
+
+  it('refuses a checkout when the total has changed', async () => {
+    const { shop, client, variantId } = await setup();
+    const cart = await client.addItem(
+      (await client.createCart()).token,
+      variantId,
+    );
+
+    const { totals } = await client.updateDetails(cart.token, {
+      email: 'anna@example.ch',
+      shippingAddress: address,
+      shippingRateId: 'post',
+    });
+
+    await shop.updateVariant(variantId, { price: 2_190 });
+    await expect(
+      client.checkout(cart.token, {
+        paymentMethod: 'invoice',
+        expectedTotal: totals.total,
+      }),
+    ).rejects.toMatchObject({ code: 'AMOUNT_CHANGED', status: 409 });
+
+    const { type } = await client.checkout(cart.token, {
+      paymentMethod: 'invoice',
+      expectedTotal: totals.total + 300,
+    });
+
+    expect(type).toBe('placed');
+  });
+
+  it('takes the name of a country, not only its code', async () => {
+    const { client } = await setup();
+    const { token } = await client.createCart();
+
+    expect(
+      await client.updateDetails(token, {
+        shippingAddress: { ...address, country: 'Schweiz' },
+      }),
+    ).toMatchObject({ shippingAddress: { country: 'CH' } });
+    await expect(
+      client.updateDetails(token, {
+        shippingAddress: { ...address, country: 'Atlantis' },
+      }),
+    ).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 400 });
+  });
+
+  it('lists products and discounts of the back office in pages', async () => {
+    const { shop, adminCall } = await setup();
+
+    for (const code of ['A1', 'A2', 'A3']) {
+      await shop.createDiscount({
+        code,
+        type: 'percent',
+        value: 1000,
+        usageLimitPerCustomer: 1,
+      });
+    }
+    const list = async (path: string) =>
+      (await (await adminCall(path)).json()) as unknown[];
+
+    expect(await list('/discounts')).toHaveLength(3);
+    expect(await list('/discounts?limit=2')).toHaveLength(2);
+    expect(await list('/discounts?limit=2&offset=2')).toEqual([
+      expect.objectContaining({ usageLimitPerCustomer: 1 }),
+    ]);
+    expect(await list('/products?limit=1&offset=1')).toHaveLength(0);
   });
 
   it('refuses mutations that are not JSON (CSRF)', async () => {

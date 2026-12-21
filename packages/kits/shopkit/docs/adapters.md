@@ -251,7 +251,7 @@ Indexes: `ix_shop_carts_customer` (`customer_external_id`, `status`),
 | `code` | text, unique (`shop_discounts_code_key`) | |
 | `type` | text | |
 | `value`, `usage_count` | integer | |
-| `min_subtotal`, `usage_limit` | integer | yes |
+| `min_subtotal`, `usage_limit`, `usage_limit_per_customer` (0.11) | integer | yes |
 | `product_ids` | jsonb | yes |
 | `starts_at`, `ends_at` | timestamptz | yes |
 | `active` | boolean | |
@@ -283,7 +283,7 @@ Index: `ix_shop_gift_cards_order_id`.
 | `tax_inclusive`, `gift_cards_released`, `reserved` | boolean | |
 | `lines`, `tax_lines`, `gift_cards`, `refunds`, `metadata` | jsonb | |
 | `shipping`, `shipping_address`, `billing_address` | jsonb | yes |
-| `discount_code`, `fulfillment_date`, `fulfillment_window`, `note`, `payment_url`, `paid_via`, `provider_transaction_id`, `payment_reference`, `cancel_reason`, `carrier`, `tracking_number`, `tracking_url` | text | yes |
+| `discount_code`, `fulfillment_date`, `fulfillment_window`, `note`, `payment_url`, `payment_page_reference` (0.11), `paid_via`, `provider_transaction_id`, `payment_reference`, `cancel_reason`, `carrier`, `tracking_number`, `tracking_url` | text | yes |
 | `items_subtotal`, `discount_total`, `shipping_total`, `tax_total`, `rounding`, `total`, `gift_card_total`, `amount_due`, `refunded_total`, `payment_attempts`, `reminders_sent` | integer | |
 | `reminder_fee` | integer, default 0 | Reminder fees owed on top of `amount_due` (0.9) |
 | `expires_at`, `due_at`, `next_reminder_at`, `paid_at`, `canceled_at`, `shipped_at`, `delivered_at` | timestamptz | yes |
@@ -293,7 +293,9 @@ Index: `ix_shop_gift_cards_order_id`.
 text. Indexes: `ix_shop_orders_customer` (`customer_external_id`,
 `created_at`), `ix_shop_orders_status_expires_at`,
 `ix_shop_orders_status_next_reminder`, `ix_shop_orders_created_at`,
-`ix_shop_orders_fulfillment_date`.
+`ix_shop_orders_fulfillment_date`, `ix_shop_orders_discount_code`
+(`discount_code`, `email`, 0.11), `ix_shop_orders_status_updated_at`
+(`status`, `updated_at`, 0.11).
 
 ### shop_payment_methods
 

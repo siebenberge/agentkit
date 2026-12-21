@@ -92,6 +92,7 @@ function order(overrides: Partial<Order> = {}): Order {
     reserved: true,
     paymentAttempts: 0,
     paymentUrl: null,
+    paymentPageReference: null,
     paidVia: null,
     providerTransactionId: null,
     paymentReference: null,

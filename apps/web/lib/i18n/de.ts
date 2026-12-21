@@ -559,7 +559,7 @@ export const de: Dict = {
       },
       WEBHOOK_INVALID: {
         cause:
-          'Ein Webhook liess sich nicht prüfen: unbekannte Transaktion, Betrag oder Währung weichen ab, oder der Body ist kein JSON.',
+          'Ein Webhook liess sich nicht prüfen: unbekannte Transaktion, abweichende Referenz, oder der Body ist kein gültiges JSON.',
         fix: 'Den Webhook des Anbieters (Format JSON) auf `…/webhook` zeigen lassen und dieselbe Instanz und denselben API-Key wie im Kit verwenden. Gefälschte Anfragen enden absichtlich hier.',
       },
       BUSY: {
@@ -692,7 +692,7 @@ export const de: Dict = {
       },
       'shopkit.DISCOUNT_INVALID': {
         cause:
-          'Unbekannter, abgelaufener, inaktiver oder aufgebrauchter Rabattcode.',
+          'Unbekannter, abgelaufener, inaktiver oder aufgebrauchter Rabattcode – insgesamt oder von diesem Kunden (`usageLimitPerCustomer`).',
         fix: 'Den Code im Backoffice prüfen (`list_discounts`).',
       },
       'shopkit.DISCOUNT_NOT_APPLICABLE': {
@@ -710,8 +710,9 @@ export const de: Dict = {
         fix: '`email` in den Warenkorbdetails setzen (`updateCartDetails()`).',
       },
       'shopkit.ADDRESS_REQUIRED': {
-        cause: 'Physische Artikel brauchen eine Lieferadresse.',
-        fix: '`shippingAddress` in den Warenkorbdetails setzen.',
+        cause:
+          'Physische Artikel brauchen eine Lieferadresse, der Kauf auf Rechnung eine vollständige Rechnungsadresse (auch bei Abholung).',
+        fix: '`shippingAddress` bzw. `billingAddress` in den Warenkorbdetails setzen.',
       },
       'shopkit.SHIPPING_RATE_REQUIRED': {
         cause: 'Physische Artikel, aber keine Versandart gewählt.',
@@ -744,7 +745,7 @@ export const de: Dict = {
       },
       'shopkit.AMOUNT_CHANGED': {
         cause:
-          'Der zu zahlende Betrag weicht vom Betrag ab, den der Kunde bestätigt hat (`expectedAmount`) – etwa weil sich Preis, Rabatt oder Versand geändert hat. Es wurde nichts belastet.',
+          'Der zu zahlende Betrag weicht vom Betrag ab, den der Kunde bestätigt hat (`expectedAmount`, im Checkout `expectedTotal`) – etwa weil sich Preis, Rabatt oder Versand geändert hat. Es wurde nichts belastet.',
         fix: 'Die Bestellung neu berechnen (`quoteOrder` / `quote_order`), dem Kunden den neuen Betrag zeigen und mit dem bestätigten Betrag erneut bestellen.',
       },
       'shopkit.ORDER_NOT_FOUND': {

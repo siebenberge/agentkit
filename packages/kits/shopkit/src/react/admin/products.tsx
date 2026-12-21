@@ -17,6 +17,7 @@ import {
   Check,
   FeedbackText,
   Field,
+  LoadMore,
   Pending,
   cx,
   invalidInput,
@@ -26,6 +27,7 @@ import {
   percent,
   useAction,
   useLoad,
+  usePages,
 } from './ui';
 
 const KINDS: ProductKind[] = ['physical', 'digital', 'gift_card'];
@@ -226,6 +228,8 @@ function slugify(name: string) {
 // ------------------------------------------------------------ list
 
 export type AdminProductsProps = {
+  /** Products per page (default 50). */
+  pageSize?: number;
   onChange?: () => void;
   className?: string;
 };
@@ -234,11 +238,12 @@ export type AdminProductsProps = {
 export function AdminProducts(props: AdminProductsProps) {
   const { client, m, money, hssoft } = useShopAdmin();
   const [selected, setSelected] = useState<string | null>(null);
-  const {
-    data: products,
-    error,
-    reload,
-  } = useLoad(() => client.products(), [client]);
+  const pages = usePages(
+    (page) => client.products(page),
+    props.pageSize ?? 50,
+    [client],
+  );
+  const products = pages.rows;
   const t = m.products;
 
   if (selected) {
@@ -249,7 +254,7 @@ export function AdminProducts(props: AdminProductsProps) {
         productId={selected === 'new' ? undefined : selected}
         onBack={() => {
           setSelected(null);
-          reload();
+          pages.reload();
         }}
         onCreated={setSelected}
         onChange={props.onChange}
@@ -270,8 +275,8 @@ export function AdminProducts(props: AdminProductsProps) {
         </button>
       </div>
 
-      {!products ? (
-        <Pending error={error} />
+      {!products || pages.error ? (
+        <Pending error={pages.error} />
       ) : products.length === 0 ? (
         <p className="sk-muted">{t.empty}</p>
       ) : (
@@ -368,6 +373,8 @@ export function AdminProducts(props: AdminProductsProps) {
           </table>
         </div>
       )}
+
+      {pages.error ? null : <LoadMore pages={pages} />}
     </div>
   );
 }

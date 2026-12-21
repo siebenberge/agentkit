@@ -1,4 +1,4 @@
-import type { AddressLookup } from '../address';
+import { type AddressLookup, normalizeCountry } from '../address';
 import {
   type CartSummary,
   type CheckoutPaymentMethod,
@@ -30,6 +30,7 @@ import {
   HttpError,
   html,
   json,
+  pathSegment,
   readBody,
   requireJson,
   text,
@@ -134,7 +135,8 @@ const CART_HEADER = 'x-cart-token';
  * - `POST /cart/details` `{ email, shippingAddress, billingAddress, shippingRateId, fulfillmentDate, fulfillmentWindow, note, locale }`
  * - `POST /cart/claim` – after sign-in: the guest cart becomes the customer's
  *   (merged with the cart they had)
- * - `POST /checkout` `{ paymentMethod, giftCardCodes, savePaymentMethod }`
+ * - `POST /checkout` `{ paymentMethod, giftCardCodes, savePaymentMethod,
+ *   expectedTotal }`
  * - `POST /gift-cards/balance` `{ code }`
  * - `GET  /orders` – signed-in customer's orders
  * - `GET  /orders/:id?token=` – own order, or a guest's with its token
@@ -221,7 +223,7 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
         segments[0] === 'products' &&
         segments.length === 2
       ) {
-        const product = await shop.getProduct(decodeURIComponent(segments[1]!));
+        const product = await shop.getProduct(pathSegment(segments[1]!));
 
         if (product?.status !== 'active') {
           throw new HttpError(404, 'PRODUCT_NOT_FOUND');
@@ -433,6 +435,10 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
             body.savePaymentMethod === true &&
             customer !== null &&
             canSavePaymentMethod(),
+          expectedTotal:
+            body.expectedTotal === undefined
+              ? undefined
+              : integer(body.expectedTotal),
         });
 
         const order = result.order;
@@ -484,7 +490,7 @@ export function createShopHandler<C extends ShopCustomer = ShopCustomer>(
 
       if (segments[0] === 'orders' && segments.length >= 2) {
         const order = await accessibleOrder(
-          decodeURIComponent(segments[1]!),
+          pathSegment(segments[1]!),
           url.searchParams.get('token'),
           customer,
         );
@@ -859,6 +865,14 @@ function optionalAddress(value: unknown): Address | null | undefined {
     return entry;
   };
 
+  // a name (`Schweiz`) counts like its code
+  const given = field('country', 60);
+  const country = given === null ? null : normalizeCountry(given);
+
+  if (given !== null && country === null) {
+    throw new HttpError(400, 'INVALID_INPUT');
+  }
+
   return {
     name: field('name', 70) ?? '',
     company: field('company', 70),
@@ -866,7 +880,7 @@ function optionalAddress(value: unknown): Address | null | undefined {
     line2: field('line2', 70),
     postalCode: field('postalCode', 16) ?? '',
     city: field('city', 35) ?? '',
-    country: field('country', 2),
+    country,
     phone: field('phone', 30),
   };
 }

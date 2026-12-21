@@ -452,4 +452,92 @@ describe.skipIf(!url)('drizzleAdapter (postgres) – interleavings', () => {
 
     expect(won.filter((claim) => claim !== null)).toHaveLength(1);
   });
+
+  it('asks invoice.allow without holding a connection', async () => {
+    // a pool of one: a query of the callback inside the checkout's
+    // transaction would wait for itself
+    const single = postgres(url!, { max: 1, onnotice: () => undefined });
+
+    try {
+      const small = createShop({
+        database: drizzleAdapter(drizzle(single)),
+        shipping: { rates: [{ id: 'post', name: 'Post', amount: 0 }] },
+        invoice: {
+          allow: async () => {
+            await single`select 1`;
+            return true;
+          },
+        },
+      });
+      const { variants } = await small.createProduct({
+        slug: 'pool',
+        name: 'Pool',
+        variants: [{ sku: 'POOL', price: 1_000, stock: 5 }],
+      });
+      const cart = await small.createCart();
+
+      await small.addToCart(cart.token, {
+        variantId: variants[0]!.id,
+        quantity: 1,
+      });
+      await small.updateCartDetails(cart.token, {
+        email: 'anna@example.ch',
+        shippingRateId: 'post',
+        shippingAddress: {
+          name: 'Anna Muster',
+          line1: 'Weg 1',
+          postalCode: '3000',
+          city: 'Bern',
+        },
+      });
+
+      const { order } = await small.checkout({
+        token: cart.token,
+        paymentMethod: 'invoice',
+      });
+
+      expect(order.status).toBe('confirmed');
+    } finally {
+      await single.end({ timeout: 0 });
+    }
+  });
+
+  it('counts the uses of a code per customer', async () => {
+    await shop.createDiscount({
+      code: 'EINMAL',
+      type: 'percent',
+      value: 1000,
+      usageLimitPerCustomer: 1,
+    });
+
+    const { variants } = await shop.createProduct({
+      slug: 'einmal',
+      name: 'Einmal',
+      variants: [{ sku: 'EINMAL', price: 1_000, stock: 9 }],
+    });
+    const place = async () => {
+      const cart = await shop.createCart();
+
+      await shop.addToCart(cart.token, {
+        variantId: variants[0]!.id,
+        quantity: 1,
+      });
+      await shop.updateCartDetails(cart.token, {
+        email: 'anna@example.ch',
+        shippingRateId: 'post',
+        shippingAddress: {
+          name: 'Anna Muster',
+          line1: 'Weg 1',
+          postalCode: '3000',
+          city: 'Bern',
+        },
+      });
+      await shop.applyDiscountCode(cart.token, 'EINMAL');
+
+      return shop.checkout({ token: cart.token, paymentMethod: 'invoice' });
+    };
+
+    expect((await place()).order.discountTotal).toBe(100);
+    await expect(place()).rejects.toMatchObject({ code: 'DISCOUNT_INVALID' });
+  });
 });

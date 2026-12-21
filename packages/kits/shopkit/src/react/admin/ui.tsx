@@ -211,6 +211,108 @@ export function useLoad<T>(load: () => Promise<T>, deps: unknown[]) {
   return { data, setData, error, reload };
 }
 
+/**
+ * A list loaded page by page: `rows` so far, `loadMore` appends the next page
+ * (its error in `moreError`), a change of `deps` starts over.
+ */
+export function usePages<T extends { id: string }>(
+  fetchPage: (page: { limit: number; offset: number }) => Promise<T[]>,
+  pageSize: number,
+  deps: unknown[],
+) {
+  const [more, setMore] = useState<T[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [moreError, setMoreError] = useState<unknown>(null);
+  /** The list a page belongs to: a late page of the last filter is dropped. */
+  const list = useRef(0);
+
+  const { data, setData, error, reload } = useLoad(async () => {
+    const current = (list.current += 1);
+    const page = await fetchPage({ limit: pageSize, offset: 0 });
+
+    if (current === list.current) {
+      setMore([]);
+      setMoreError(null);
+      setBusy(false);
+      setHasMore(page.length === pageSize);
+    }
+
+    return page;
+  }, [...deps, pageSize]);
+
+  const rows = data ? [...data, ...more] : null;
+
+  const loadMore = async () => {
+    if (!rows || busy) return;
+
+    const current = list.current;
+
+    setBusy(true);
+    setMoreError(null);
+
+    try {
+      const page = await fetchPage({ limit: pageSize, offset: rows.length });
+
+      if (current !== list.current) return;
+
+      // rows added meanwhile move the pages: none twice
+      const known = new Set(rows.map((row) => row.id));
+
+      setMore([...more, ...page.filter((row) => !known.has(row.id))]);
+      setHasMore(page.length === pageSize);
+    } catch (cause) {
+      if (current === list.current) setMoreError(cause);
+    } finally {
+      if (current === list.current) setBusy(false);
+    }
+  };
+
+  /** Shows the changed record without loading the list again. */
+  const replace = (next: T) => {
+    const swap = (entries: T[]) =>
+      entries.map((entry) => (entry.id === next.id ? next : entry));
+
+    if (data) setData(swap(data));
+    setMore(swap);
+  };
+
+  return { rows, error, hasMore, busy, moreError, loadMore, replace, reload };
+}
+
+/** "Load more" button of `usePages`, with the error of the last try. */
+export function LoadMore(props: {
+  pages: {
+    hasMore: boolean;
+    busy: boolean;
+    moreError: unknown;
+    loadMore: () => Promise<void>;
+  };
+}) {
+  const { m, errorText } = useShopAdmin();
+  const { pages } = props;
+
+  if (!pages.hasMore) return null;
+
+  return (
+    <>
+      {pages.moreError ? (
+        <p className="sk-error" role="alert">
+          {errorText(pages.moreError)}
+        </p>
+      ) : null}
+      <button
+        type="button"
+        className="sk-button sk-align-start"
+        disabled={pages.busy}
+        onClick={() => void pages.loadMore()}
+      >
+        {m.common.loadMore}
+      </button>
+    </>
+  );
+}
+
 /** Loading text or the load error. */
 export function Pending(props: { error: unknown }) {
   const { m, errorText } = useShopAdmin();

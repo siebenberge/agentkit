@@ -54,7 +54,8 @@ The package ships ES modules with type declarations; peer dependencies
   rate. Gift cards are sold without VAT (taxed when redeemed). Optional
   5-Rappen rounding.
 - **Discount codes**: percent, fixed, free shipping; minimum order value,
-  products, validity, usage limit (given back by expired orders).
+  products, validity, usage limit in total (given back by expired orders)
+  and per customer.
 - **Gift cards**: sold as products (issued once paid, code by email) or
   issued by hand; redeemed partially across orders; act as payment, not
   as discount.
@@ -75,12 +76,16 @@ The package ships ES modules with type declarations; peer dependencies
 - **Orders**: numbers, guest links with access token, statuses for order,
   payment and fulfillment; shipped (tracking), delivered / picked up,
   canceled; refunds in parts (provider first, then gift cards); late
-  payments after expiry are reported, not lost.
+  payments after expiry, paid twice or over another amount are reported,
+  not lost; refunds and chargebacks made at the provider are recorded.
+- **Customer data**: `deleteCustomerData()` empties carts, removes saved
+  payment methods and makes orders past their retention period anonymous.
 - **Emails**: confirmation (with the invoice for invoice orders), payment
   received, shipped / ready for pickup, canceled, refunded, reminder, gift
   card code; copies for the shop on new orders (with items, customer,
-  pickup or delivery and the note), late payments, low stock. `theme` puts
-  them in your shop's look: logo, font, colors, footer lines.
+  pickup or delivery and the note), late and unexpected payments, low
+  stock. `theme` puts them in your shop's look: logo, font, colors, footer
+  lines.
 - **HS-Soft (WaWiAssist)**: products imported from the articles (price
   category, special prices, image, declaration, allergens, nutrition,
   delivery days), orders sent to WaWiAssist once they are placed.

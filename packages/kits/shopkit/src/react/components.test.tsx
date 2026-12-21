@@ -3,10 +3,11 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
 } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { memoryAdapter } from '../adapters/memory';
 import type { AddressLookup } from '../address';
@@ -23,6 +24,7 @@ import {
   OrderStatus,
 } from './components';
 import { ShopProvider } from './shop-provider';
+import { useCart, useOrder } from './use-cart';
 
 async function setup(
   rates: ShippingRate[] = [
@@ -35,6 +37,9 @@ async function setup(
   const visits: string[] = [];
   const modes: string[] = [];
   const state = { customer: null as { externalId: string } | null };
+  const requests: string[] = [];
+  /** Requests that fail like a lost connection. */
+  const offline = { next: 0 };
 
   const provider: PaymentProvider = {
     id: 'fake',
@@ -74,10 +79,18 @@ async function setup(
 
   const client = createShopClient({
     baseUrl: '/api/shop',
-    fetch: (input, init) =>
-      handler(
+    fetch: (input, init) => {
+      requests.push(`${init?.method ?? 'GET'} ${requestUrl(input)}`);
+
+      if (offline.next > 0) {
+        offline.next -= 1;
+        return Promise.reject(new TypeError('Failed to fetch'));
+      }
+
+      return handler(
         new Request(new URL(requestUrl(input), 'https://shop.example'), init),
-      ),
+      );
+    },
   });
 
   const ui = (children: React.ReactNode) =>
@@ -98,6 +111,8 @@ async function setup(
     visits,
     modes,
     state,
+    requests,
+    offline,
     variantId: product.variants[0]!.id,
   };
 }
@@ -128,9 +143,11 @@ describe('shop components', () => {
     expect(await screen.findByText('Kaffee')).toBeTruthy();
     expect(window.localStorage.getItem('shopkit-cart')).toHaveLength(32);
 
+    // saved when the field is left, not on every key
     fireEvent.change(screen.getByLabelText('Menge'), {
       target: { value: '2' },
     });
+    fireEvent.blur(screen.getByLabelText('Menge'));
 
     await waitFor(() =>
       expect(screen.getByText('Total').nextSibling?.textContent).toMatch(
@@ -622,6 +639,13 @@ describe('shop components', () => {
 
     cart = await client.updateDetails(cart.token, {
       email: 'anna@example.ch',
+      billingAddress: {
+        name: 'Anna Muster',
+        line1: 'Weg 1',
+        postalCode: '3000',
+        city: 'Bern',
+        country: 'CH',
+      },
       shippingRateId: 'pickup',
     });
 
@@ -647,6 +671,153 @@ describe('shop components', () => {
         'href',
       ),
     ).toBe(`/konto/bestellungen/${placed.orderId}`);
+  });
+
+  it('saves a quantity once, when the field is left or on Enter', async () => {
+    const { ui, client, variantId, requests } = await setup();
+    const { token } = await client.addItem(
+      (await client.createCart()).token,
+      variantId,
+    );
+
+    window.localStorage.setItem('shopkit-cart', token);
+    ui(<Cart />);
+
+    const field = await screen.findByLabelText<HTMLInputElement>('Menge');
+
+    requests.length = 0;
+    // emptied to type a new number: the line stays
+    fireEvent.change(field, { target: { value: '' } });
+    expect(field.value).toBe('');
+    fireEvent.change(field, { target: { value: '3' } });
+    expect(requests).toEqual([]);
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(async () =>
+      expect((await client.cart(token)).itemCount).toBe(3),
+    );
+    expect(requests.filter((call) => !call.startsWith('GET'))).toHaveLength(1);
+
+    // left empty: back to the saved quantity
+    await waitFor(() => expect(field.disabled).toBe(false));
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.blur(field);
+    expect(field.value).toBe('3');
+  });
+
+  it('adds to the stored cart, and creates only one', async () => {
+    const { client, variantId } = await setup();
+    const stored = await client.addItem(
+      (await client.createCart()).token,
+      variantId,
+    );
+
+    // added before the stored cart has loaded
+    window.localStorage.setItem('shopkit-cart', stored.token);
+
+    const first = renderHook(() => useCart(client));
+
+    expect((await first.result.current.add(variantId)).token).toBe(
+      stored.token,
+    );
+    expect((await client.cart(stored.token)).itemCount).toBe(2);
+    first.unmount();
+
+    // two at once without a cart
+    window.localStorage.clear();
+
+    const second = renderHook(() => useCart(client));
+    const carts = await Promise.all([
+      second.result.current.add(variantId),
+      second.result.current.add(variantId),
+    ]);
+
+    expect(carts[0].token).toBe(carts[1].token);
+    expect((await client.cart(carts[0].token)).itemCount).toBe(2);
+  });
+
+  it('shows the new total instead of ordering at another price', async () => {
+    const { ui, shop, client, variantId, visits } = await setup();
+    let cart = await client.addItem(
+      (await client.createCart()).token,
+      variantId,
+    );
+
+    cart = await client.updateDetails(cart.token, {
+      email: 'anna@example.ch',
+      billingAddress: {
+        name: 'Anna Muster',
+        line1: '',
+        postalCode: '',
+        city: '',
+      },
+      shippingRateId: 'pickup',
+    });
+    window.localStorage.setItem('shopkit-cart', cart.token);
+    ui(<Checkout orderHref={() => '/unused'} />);
+
+    const pay = await screen.findByRole('button', { name: 'Jetzt bezahlen' });
+
+    await shop.updateVariant(variantId, { price: 2_190 });
+    fireEvent.click(pay);
+
+    await waitFor(() =>
+      expect(screen.getByText('Total').nextSibling?.textContent).toMatch(
+        /21\.90/,
+      ),
+    );
+    expect(visits).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Jetzt bezahlen' }));
+    await waitFor(() => expect(visits).toEqual(['https://pay.example/1']));
+  });
+
+  it('keeps asking for the payment after a lost connection', async () => {
+    const { shop, client, variantId, offline } = await setup();
+    let cart = await client.addItem(
+      (await client.createCart()).token,
+      variantId,
+    );
+
+    cart = await client.updateDetails(cart.token, {
+      email: 'anna@example.ch',
+      billingAddress: {
+        name: 'Anna Muster',
+        line1: '',
+        postalCode: '',
+        city: '',
+      },
+      shippingRateId: 'pickup',
+    });
+
+    const placed = await client.checkout(cart.token, {
+      paymentMethod: 'online',
+    });
+
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() =>
+        useOrder(client, placed.orderId, {
+          token: placed.accessToken,
+          awaitPayment: true,
+        }),
+      );
+
+      await vi.waitFor(() =>
+        expect(result.current.order?.status).toBe('pending'),
+      );
+      offline.next = 1;
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.waitFor(() => expect(result.current.error).not.toBeNull());
+
+      await shop.markPaid({ orderId: placed.orderId });
+      await vi.advanceTimersByTimeAsync(2_000);
+      await vi.waitFor(() =>
+        expect(result.current.order?.status).toBe('confirmed'),
+      );
+      expect(result.current.error).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

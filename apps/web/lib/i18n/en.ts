@@ -552,7 +552,7 @@ export const en: Dict = {
       },
       WEBHOOK_INVALID: {
         cause:
-          'A webhook could not be verified: unknown transaction, amount or currency differ, or the body is not JSON.',
+          'A webhook could not be verified: unknown transaction, a different reference, or the body is not valid JSON.',
         fix: 'Point the provider’s webhook (format JSON) to `…/webhook` and use the same instance and API key as the kit. Forged requests end here on purpose.',
       },
       BUSY: {
@@ -683,7 +683,8 @@ export const en: Dict = {
         fix: 'Show the order, or start a new cart.',
       },
       'shopkit.DISCOUNT_INVALID': {
-        cause: 'Unknown, expired, inactive or used-up discount code.',
+        cause:
+          'Unknown, expired, inactive or used-up discount code – in total or by this customer (`usageLimitPerCustomer`).',
         fix: 'Check the code in the back office (`list_discounts`).',
       },
       'shopkit.DISCOUNT_NOT_APPLICABLE': {
@@ -701,8 +702,9 @@ export const en: Dict = {
         fix: 'Set `email` in the cart details (`updateCartDetails()`).',
       },
       'shopkit.ADDRESS_REQUIRED': {
-        cause: 'Physical items need a shipping address.',
-        fix: 'Set `shippingAddress` in the cart details.',
+        cause:
+          'Physical items need a shipping address, buying on invoice a complete billing address (also for pickup).',
+        fix: 'Set `shippingAddress` or `billingAddress` in the cart details.',
       },
       'shopkit.SHIPPING_RATE_REQUIRED': {
         cause: 'Physical items, but no shipping method chosen.',
@@ -735,7 +737,7 @@ export const en: Dict = {
       },
       'shopkit.AMOUNT_CHANGED': {
         cause:
-          'The amount due differs from the one the customer confirmed (`expectedAmount`), e.g. because a price, discount or shipping changed. Nothing was charged.',
+          'The amount due differs from the one the customer confirmed (`expectedAmount`, at checkout `expectedTotal`), e.g. because a price, discount or shipping changed. Nothing was charged.',
         fix: 'Quote the order again (`quoteOrder` / `quote_order`), show the customer the new amount and order again with the confirmed amount.',
       },
       'shopkit.ORDER_NOT_FOUND': {

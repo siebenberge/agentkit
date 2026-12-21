@@ -167,8 +167,8 @@ via provider or by hand, reference, transaction id, due date, expiry of a
 pending order, reminders sent, gift cards used), shipping (rate, pickup /
 delivery day, carrier, tracking number with link, shipped / delivered on),
 cancel reason, the customer's note, items with SKU, quantity, unit price,
-VAT rate and amount, totals with VAT per rate, refunds (amount, date, to
-the payment and to gift cards, reason).
+VAT rate and amount, totals with VAT per rate, reminder fee, refunds (amount,
+date, to the payment and to gift cards, their VAT, chargeback, reason).
 
 Actions – a button shows only when the order allows it:
 
@@ -191,6 +191,7 @@ Catalog: list, editor for products and variants, stock.
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
+| `pageSize` | `number` | `50` | Products per page; «Load more» loads the next page (0.11). |
 | `onChange` | `() => void` | – | After every change. |
 | `className` | `string` | – | Added to the root. |
 
@@ -220,6 +221,7 @@ Discount codes.
 
 | Prop | Type | Default | Description |
 |---|---|---|---|
+| `pageSize` | `number` | `50` | Codes per page (0.11). |
 | `onChange` | `() => void` | – | After every change. |
 | `className` | `string` | – | Added to the root. |
 
@@ -229,8 +231,8 @@ Discount codes.
   activate / deactivate.
 - Form: code (2–40 letters, digits, `-`, `_`; stored upper case), type
   (`percent`, `fixed`, `free_shipping`), value, minimum order value,
-  starts / ends, usage limit, all products or a selection, active. Code and
-  type cannot change after creation.
+  starts / ends, usage limit, limit per customer (0.11), all products or a
+  selection (at least one), active. Code and type cannot change after creation.
 
 Rules of the codes: [Discount codes and gift cards](discounts-gift-cards.md).
 
@@ -285,7 +287,10 @@ The WaWiAssist section (also the `hssoft` tab of `<ShopAdmin>`). Needs
 - Import products: runs `importProducts()`; «force» writes unchanged
   articles too and loads the images again («Also write unchanged
   articles»). The result: loaded, created,
-  updated, unchanged, deactivated; failed articles with the error, skipped
+  updated, unchanged, deactivated; a notice when most of the catalog is
+  missing in WaWiAssist and nothing was deactivated, with «Deactivate anyway»
+  (0.11, [missing articles](hssoft.md#matching-changes-missing-articles));
+  failed articles with the error, skipped
   ones with the reason.
 - Send due orders: runs `syncOrders()` – synced, retry, failed, uncertain,
   skipped, deleted; «More orders are waiting – send again.» when more were
@@ -359,7 +364,7 @@ with dates as ISO strings and amounts in Rappen (`AdminOrder`,
 
 | Method | Route | Returns |
 |---|---|---|
-| `products()` | `GET /products` | `AdminProduct[]` (with archived variants) |
+| `products({ limit?, offset? })` | `GET /products` | `AdminProduct[]` (with archived variants; all without `limit`) |
 | `product(productId)` | `GET /products/:id` | `AdminProduct` |
 | `createProduct(input)` | `POST /products` | `AdminProduct` (input with `variants`) |
 | `updateProduct(productId, patch)` | `POST /products/:id` | `AdminProduct` |
@@ -367,7 +372,7 @@ with dates as ISO strings and amounts in Rappen (`AdminOrder`,
 | `updateVariant(variantId, patch)` | `POST /variants/:id` | `AdminVariant` (everything but the stock) |
 | `setStock(variantId, stock)` | `POST /variants/:id/stock` `{ stock }` | `AdminVariant` (counted number) |
 | `adjustStock(variantId, delta)` | `POST /variants/:id/stock` `{ delta }` | `AdminVariant` (received + / written off –) |
-| `discounts()` | `GET /discounts` | `AdminDiscount[]` |
+| `discounts({ limit?, offset? })` | `GET /discounts` | `AdminDiscount[]` (all without `limit`) |
 | `createDiscount(input)` | `POST /discounts` | `AdminDiscount` |
 | `updateDiscount(discountId, patch)` | `POST /discounts/:id` | `AdminDiscount` (not `code`, `type`) |
 | `giftCards({ orderId?, limit?, offset? })` | `GET /gift-cards` | `AdminGiftCard[]` |
@@ -382,7 +387,7 @@ with dates as ISO strings and amounts in Rappen (`AdminOrder`,
 | `cancel(orderId, { reason? })` | `POST /orders/:id/cancel` | `AdminOrder` |
 | `refund(orderId, { amount?, reason?, restock? })` | `POST /orders/:id/refund` | `{ order, refund }`; without `amount` everything not refunded yet |
 | `importBankFile(camt)` | `POST /bank-payments` `{ camt }` | `AdminBankReconciliation` (`paid`, `alreadyPaid`, `underpaid`, `unmatched`) |
-| `hssoft.importProducts({ force? })` | `POST /hssoft/import` | `AdminHsSoftImportSummary` |
+| `hssoft.importProducts({ force?, deactivateMissing? })` | `POST /hssoft/import` | `AdminHsSoftImportSummary` |
 | `hssoft.syncOrders()` | `POST /hssoft/sync` | `AdminHsSoftOrdersSummary` |
 | `hssoft.syncOrder(orderId, { force? })` | `POST /orders/:id/hssoft` | `AdminHsSoftOrderSync` |
 | `hssoft.setAvailabilityPeriod(productId, period \| null)` | `POST /products/:id/hssoft-availability` | `AdminProduct`; `null` removes the period |

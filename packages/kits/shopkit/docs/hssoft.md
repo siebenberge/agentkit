@@ -132,7 +132,7 @@ outside 1–10.
 | `deleteCanceled` | `boolean` | `false` | Delete the WaWiAssist order when the order is canceled in the shop. |
 | `maxAttempts` | `number` | `5` | Attempts while HS-Soft is unavailable. |
 | `retryMinutes` | `number` | `5` | Wait before the next attempt (longer when HS-Soft sends `Retry-After`). |
-| `lookbackDays` | `number` | `7` | How far back `syncOrders()` looks for due orders. |
+| `lookbackDays` | `number` | `7` | How far back `syncOrders()` looks for due orders: new ones by the day they were placed (or paid), retries by their last attempt. |
 | `onFailure` | `({ order, sync }) => void \| Promise<void>` | – | An order ended `failed`, `uncertain` or `delete_failed` – e.g. email the shop. Errors of the callback are logged, not thrown. |
 
 ### `availability`
@@ -148,7 +148,7 @@ outside 1–10.
 
 | Method | Returns | Description |
 |---|---|---|
-| `importProducts({ force?, articleIds? })` | `Promise<HsSoftImportSummary>` | Articles → products. `force` writes unchanged articles too and loads the images again. `articleIds` imports only these articles (no product is deactivated). |
+| `importProducts({ force?, articleIds?, deactivateMissing? })` | `Promise<HsSoftImportSummary>` | Articles → products. `force` writes unchanged articles too and loads the images again. `articleIds` imports only these articles (no product is deactivated). `deactivateMissing` deactivates missing products even if most of them are (0.11, see [missing articles](#matching-changes-missing-articles)). |
 | `syncOrders({ limit? })` | `Promise<HsSoftOrdersSummary>` | Sends what is due: new orders, retries, sends that never finished; with `deleteCanceled` deletes canceled ones. At most `limit` (default 50) per run. |
 | `syncOrder(orderId, { force? })` | `Promise<HsSoftOrderSync>` | Sends one confirmed order (else `INVALID_STATE`). Without `force` only an order not sent yet or waiting for a retry; with `force` also a `failed` or `uncertain` one. Ignores `when` and `orders.filter` – it is sent on purpose. |
 | `onEvent(event)` | `Promise<void>` | For the shop's `onEvent`: sends placed (or paid, see `when`) orders that pass `orders.filter`; with `deleteCanceled` deletes canceled ones. Failures are stored on the order, never thrown. |
@@ -163,6 +163,7 @@ outside 1–10.
 | `loaded` | Articles listed in the marketing groups |
 | `created`, `updated`, `unchanged` | Products written, not written (nothing changed) |
 | `deactivated` | Products (variants) of earlier imports set to `missing` |
+| `heldBack` | Missing products (variants) left as they are because most of the catalog is missing (0.11) |
 | `skipped[]` | `{ articleId, articleNumber, reason }` – `inactive`, `dough`, `filtered`, `sale_unit`, `no_price`, `no_image` |
 | `failed[]` | `{ articleId, articleNumber, error: { code, message } }` – the product stays as it was |
 
@@ -213,6 +214,11 @@ articles, those `filter` refuses, without price, without image when
 - After a full import, products whose article is gone, inactive or skipped
   get `missing` (default `draft`); with `keep: ['status']` or `missing:
   'keep'` nothing is deactivated.
+- When WaWiAssist lists no article at all, or at least 10 imported articles and
+  more than half of them are missing, nothing is deactivated (0.11): a wrong
+  marketing group or a problem in HS-Soft must not empty the shop. The import
+  logs an error and reports the number in `heldBack`. If they are really gone,
+  run `importProducts({ deactivateMissing: true })`.
 - An article that fails (API error, image upload) is reported in `failed`;
   its product keeps its status.
 
@@ -395,7 +401,7 @@ handlers](http.md)):
 
 | Route | Does |
 |---|---|
-| `POST /hssoft/import` `{ force? }` | `importProducts()` |
+| `POST /hssoft/import` `{ force?, deactivateMissing? }` | `importProducts()` |
 | `POST /hssoft/sync` | `syncOrders()` |
 | `POST /orders/:id/hssoft` `{ force? }` | `syncOrder()` |
 | `POST /products/:id/hssoft-availability` `{ from, to, recurring? }` | `setAvailabilityPeriod()`; `{}` removes it |
@@ -408,8 +414,10 @@ handlers](http.md)):
 | `hssoft.importProducts()` | Daily, e.g. at 03:00 | Prices, special prices, texts, images, new and gone articles. Unchanged articles cost one API call each, no writes. |
 | `shop.runDue()` | Every few minutes | The shop's own jobs ([Orders](orders.md)). |
 
-`syncOrders()` looks back `lookbackDays` (default 7): older orders are sent
-only by hand (`syncOrder`).
+`syncOrders()` looks back `lookbackDays` (default 7). What counts is when the
+order became one for WaWiAssist – placed, with an online payment or `when:
+'paid'` paid – and for a retry its last attempt, so an old invoice paid today
+is sent too (0.11). Older orders are sent only by hand (`syncOrder`).
 
 ## API client
 

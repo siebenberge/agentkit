@@ -48,9 +48,10 @@ customer and shop emails for these events – see
 | `order.delivered` | `order` | `markDelivered` |
 | `order.canceled` | `order` | `cancelOrder` |
 | `order.expired` | `order` | `runDue()` |
-| `order.refunded` | `order`, `refund` | `refundOrder` |
+| `order.refunded` | `order`, `refund` | `refundOrder`; a refund or chargeback the provider reports (0.11) |
 | `order.payment_reminder` | `order`, `level` | `runDue()` |
 | `order.late_payment` | `order` | A payment for an expired or canceled order |
+| `payment.unexpected` (0.11) | `order`, `transactionId`, `amount`, `currency`, `reason` | A payment that settles no order (webhook) |
 | `gift_card.issued` | `giftCard`, `order` | `issueGiftCard` (`order: null`); paid order with gift card lines |
 | `payment_method.saved` | `paymentMethod`, `order` | Webhook of a `charge_and_save` payment |
 | `stock.low` | `variant`, `product` | Checkout, `setStock`, `adjustStock` |
@@ -116,8 +117,11 @@ discount usage and gift card amounts are back, the cart is open again. From
 `{ type: 'order.refunded'; order: Order; refund: OrderRefund }`. Money was
 paid back. `refund`: `id`, `amount`, `toPayment`, `toGiftCards`,
 `fromIssuedGiftCards`, `method` (`provider`, `manual`, `gift_card`),
-`providerRefundId`, `reason`, `createdAt` (ISO string). The order has the
-new `refunds`, `refundedTotal` and `paymentStatus`. From `refundOrder`.
+`providerRefundId`, `reason`, `taxLines` (0.11), `createdAt` (ISO string). The
+order has the new `refunds`, `refundedTotal` and `paymentStatus`. From
+`refundOrder` and, since 0.11, from the webhook for refunds made in the
+provider's dashboard and chargebacks (`refund.chargeback: true`, no customer
+email).
 
 ### order.payment_reminder
 
@@ -135,6 +139,23 @@ order that had `expired` or was `canceled`: the order is now
 no gift cards are issued. Refund it or ship by hand. From the webhook,
 `markPaid` and the bank import. Fires instead of `order.placed` and
 `order.paid`.
+
+### payment.unexpected
+
+`{ type: 'payment.unexpected'; order: Order; transactionId: string; amount:
+number; currency: string; reason }`. Money arrived online that settles no
+order (0.11). Look at it with the provider and refund it there if it was not
+owed.
+
+| `reason` | Meaning |
+|---|---|
+| `already_paid` | The order was paid before – paid twice |
+| `amount_mismatch` | Less than the amount due, or another currency; the order stays unpaid |
+
+`order` is unchanged. The same payment can be reported more than once (the
+provider delivers a notification again): use `transactionId` to recognise it.
+With `merchant` in `createEmailNotifier()` you get an email. A payment for an
+expired or canceled order fires `order.late_payment` instead.
 
 ## Other events
 

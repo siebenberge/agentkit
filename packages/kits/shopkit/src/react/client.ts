@@ -129,6 +129,8 @@ export function createShopClient(options: ShopClientOptions) {
         giftCardCodes?: string[];
         /** Signed in, with the handler's `savePaymentMethod`: save card / TWINT. */
         savePaymentMethod?: boolean;
+        /** `totals.total` the customer saw; changed since → `AMOUNT_CHANGED`. */
+        expectedTotal?: number;
       },
     ) => request<CheckoutResultDto>('/checkout', { cartToken, body: input }),
 

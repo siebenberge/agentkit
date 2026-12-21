@@ -45,7 +45,7 @@ touch the order).
 
 | Field | Description |
 |---|---|
-| `lines` | `OrderLine[]`: `variantId`, `productId`, `kind`, `sku`, `productName`, `variantName`, `quantity`, `unitPrice`, `subtotal`, `discount`, `total`, `taxRateBps`, `weightGrams`, `downloads?` (files of a digital product) |
+| `lines` | `OrderLine[]`: `variantId`, `productId`, `kind`, `sku`, `productName`, `variantName`, `quantity`, `unitPrice`, `subtotal`, `discount`, `total`, `taxRateBps`, `weightGrams`, `downloads?` (files of a digital product), `stockTaken?` (units taken from the stock, 0.11: only these go back) |
 | `shipping` | `{ rateId, name, pickup, amount, discount, total }` or `null` |
 | `itemsSubtotal` | Sum of the line subtotals |
 | `discountTotal` | Line discounts plus a free-shipping discount |
@@ -66,6 +66,7 @@ touch the order).
 | `providerTransactionId` | Transaction of the online payment; refunds refer to it |
 | `paymentReference` | Your reference of a payment by hand (`bank:<id>` from the bank import) |
 | `paymentAttempts`, `paymentUrl` | Payment pages created, the latest URL |
+| `paymentPageReference` | The provider's id of the open payment page (0.11), `null` without one |
 | `expiresAt` | Pending online orders: released after this time |
 | `dueAt`, `remindersSent`, `nextReminderAt` | Invoice orders |
 | `reminderFee` | Reminder fees owed on top of `amountDue` (`invoice.reminderFees`, 0.9) |
@@ -150,16 +151,17 @@ servers remove it from what agents see.
 
 The provider's webhook marks a pending order paid: `paidVia: 'provider'`,
 `providerTransactionId`, status `confirmed`, then `order.placed` and
-`order.paid`. A payment in another currency or below `amountDue` is logged
-and ignored. A second payment of an order that is paid already does not
-change the order; it is logged as an error (`shop: order paid twice – refund
-the second payment`, with both transaction ids) – refund it in your
-provider's dashboard. See
-[providers](providers.md).
+`order.paid`. A payment in another currency or below `amountDue`, and a
+second payment of an order that is paid already, do not change the order:
+they are logged as an error and `payment.unexpected` fires (0.11) – refund
+them in your provider's dashboard. `createEmailNotifier()` tells the shop
+([events](events.md#paymentunexpected)). See [providers](providers.md).
 
 `payOrder({ orderId, urls })` creates a new payment page for an unpaid
 `pending` or `confirmed` order with an amount due (an invoice order paid
-online instead); `INVALID_STATE` otherwise.
+online instead); `INVALID_STATE` otherwise. The page asks for `amountDue +
+reminderFee` (0.11). If the customer pays on an older page that asked for less
+(it was open before the reminder), the order is paid and the fee is dropped.
 
 ### Mark paid
 
@@ -241,7 +243,8 @@ await shop.refundOrder({ orderId, amount: 15_000, reason: 'Retour', restock: tru
 
 ### Where the money goes
 
-1. **The customer's payment first** – up to `amountDue` over all refunds:
+1. **The customer's payment first** – up to `amountDue` over all refunds
+   (reminder fees are not refunded):
    - paid online and the provider implements `refund()` → paid back through
      the provider (`method: 'provider'`, `providerRefundId`);
    - otherwise recorded as done by hand (`method: 'manual'`) – pay it back
@@ -252,7 +255,8 @@ await shop.refundOrder({ orderId, amount: 15_000, reason: 'Retour', restock: tru
 
 Each refund is stored in `order.refunds` with `amount`, `toPayment`,
 `toGiftCards`, `fromIssuedGiftCards`, `method`, `providerRefundId`,
-`reason` and `createdAt`; `order.refunded` fires with it. If the provider
+`reason`, `createdAt` and `taxLines` (0.11: the order's VAT that goes back
+with it, per rate – for your VAT return); `order.refunded` fires with it. If the provider
 refuses, the refund and its effects are taken back and `refundOrder` throws
 the provider's `ShopError`, or `PROVIDER_UNAVAILABLE`. If the refund may
 have gone through (timeout, the provider's error says `outcomeUnknown`), it
@@ -263,16 +267,28 @@ by hand if it did not go through – never refund it again.
 With zahls.ch, orders paid online are refunded through its API
 (`method: 'provider'`); see [providers](providers.md#refunds-with-zahlsch).
 
+### Refunds and chargebacks made at the provider
+
+A refund you make in the provider's dashboard and a chargeback of the card
+holder's bank arrive by webhook (0.11, `payment.refunded` of the
+[provider](providers.md#providerevent)). They are recorded once in
+`order.refunds` (`method: 'provider'`, a chargeback with `chargeback: true`),
+`refundedTotal` and `paymentStatus` follow and `order.refunded` fires. The
+order's status and stock stay as they are: cancel or restock by hand.
+Refunds of `refundOrder()` are recognised and not counted twice.
+
 ### Refunding bought gift cards
 
 Gift cards the order bought are refunded last: goods first, vouchers after.
 The voucher part (`fromIssuedGiftCards`) is taken off those cards' balance.
 A card that was spent meanwhile cannot come back – the refund fails with
-`REFUND_TOO_HIGH` beyond the unspent balance.
+`REFUND_TOO_HIGH` beyond the unspent balance. The unspent balance of a card
+you disabled can be refunded (0.11).
 
 ### Restock
 
-`restock: true` puts the units of all lines back on sale – once per order
+`restock: true` puts the units of all lines back on sale (those taken from the
+stock – not of variants that did not track it when the order was placed) – once per order
 (the `reserved` flag), so a second restocking refund or a cancel does not
 count them twice.
 
@@ -291,13 +307,16 @@ carries the invoice with QR-bill; the receipt route shows it at any time
 reminder for each unpaid `confirmed` order whose `nextReminderAt` has passed:
 `remindersSent` + 1, `order.payment_reminder` with `level` (1, 2, …), and the
 next date from the next entry of `reminderDays`. After the last entry no
-more reminders follow. A payment clears `nextReminderAt`.
+more reminders follow. A payment clears `nextReminderAt`. When `runDue()`
+comes more than a day late (the cron job stood still), the next reminder keeps
+its distance to the one just sent, so the customer never gets several at once
+(0.11).
 
 With `invoice.reminderFees` each reminder adds the fee of its level to
-`order.reminderFee` (no VAT). It is owed on top of `amountDue` by bank
-transfer: the invoice lists it and its QR-bill asks for the sum, and
-`reconcileBankPayments()` needs the sum to mark the order paid. The fee is
-not refunded (`refundOrder()` pays back what was paid for the order).
+`order.reminderFee` (no VAT). It is owed on top of `amountDue`: the invoice
+lists it and its QR-bill asks for the sum, `reconcileBankPayments()` needs the
+sum to mark the order paid, and an online payment collects it (0.11). The fee
+is not refunded (`refundOrder()` pays back what was paid for the order).
 
 With the default `[10, 20]`: due 14.11.2026, reminders on 24.11.2026 and
 4.12.2026 (as soon as `runDue()` runs after that time).
@@ -338,7 +357,7 @@ Back office: `POST {admin}/bank-payments` `{ "camt": "<?xml …" }`
 |---|---|---|
 | `paid` | `{ payment, order, overpaidBy }` | Marked paid now; `overpaidBy` > 0 → pay the difference back |
 | `alreadyPaid` | `{ payment, order }` | The order was paid before (paid twice, or the file imported again) |
-| `underpaid` | `{ payment, order, missing }` | Less than `amountDue`: not marked paid – book it by hand |
+| `underpaid` | `{ payment, order, missing }` | Less than `amountDue + reminderFee`: not marked paid – book it by hand |
 | `unmatched` | `{ payment, reason }` | `no_reference` (no reference, number not found), `unknown_reference`, `currency` |
 
 `payment` is the `BankPayment` of the file (`id`, `amount`, `currency`,
@@ -394,6 +413,7 @@ export async function GET(request: Request) {
 | `paymentStatus` | `PaymentStatus \| PaymentStatus[]` | |
 | `fulfillmentStatus` | `FulfillmentStatus \| FulfillmentStatus[]` | |
 | `createdAfter` | `Date` | Created at or after |
+| `updatedAfter` | `Date` | Changed at or after: paid, shipped, metadata … (0.11) – for integrations that look for what is new |
 | `fulfillmentDate` | `string` | Pickup / delivery day (`YYYY-MM-DD`) |
 | `limit`, `offset` | `number` | Paging |
 
@@ -422,3 +442,37 @@ await shop.updateOrderMetadata(orderId, (metadata) => ({
   erp: { id: 'A-1042', sentAt: new Date().toISOString() },
 }));
 ```
+
+## Customer data
+
+### deleteCustomerData()
+
+`deleteCustomerData({ customerExternalId?, email?, anonymizeOrdersBefore? })`
+answers a deletion request (0.11). Give the customer's id, their email or
+both (`INVALID_INPUT` without either).
+
+- **Carts**: emptied, without email, address and note; an open one is
+  `abandoned`.
+- **Saved payment methods**: `inactive`, without token and card data. The
+  provider keeps its own record – delete it there too.
+- **Orders** are business records with a retention period (10 years in
+  Switzerland) and stay as they are. With `anonymizeOrdersBefore` those
+  created earlier lose email, addresses, note, tracking, customer id and
+  `metadata`, and get a new `accessToken`; products, amounts and VAT stay.
+  Orders that are not settled (pending, unpaid, to be shipped) are always kept.
+
+```ts
+const tenYearsAgo = new Date();
+tenYearsAgo.setFullYear(tenYearsAgo.getFullYear() - 10);
+
+const result = await shop.deleteCustomerData({
+  customerExternalId: user.id,
+  email: user.email,
+  anonymizeOrdersBefore: tenYearsAgo,
+});
+// { carts: 2, paymentMethods: 1, anonymizedOrders: 0, keptOrders: 3 }
+```
+
+It cannot be undone. Data in other systems (mailbox, ERP, WaWiAssist, the
+payment provider) is not touched. Ask your accountant how long you keep
+orders.

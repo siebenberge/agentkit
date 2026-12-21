@@ -22,7 +22,7 @@ export const en: Messages = {
       DISCOUNT_NOT_APPLICABLE: 'This code does not apply to your cart.',
       GIFT_CARD_INVALID: 'This gift card is invalid or has no balance.',
       EMAIL_REQUIRED: 'Please enter your email address.',
-      ADDRESS_REQUIRED: 'Please complete the shipping address.',
+      ADDRESS_REQUIRED: 'Please complete the address.',
       SHIPPING_RATE_REQUIRED: 'Please choose a shipping method.',
       SHIPPING_RATE_UNAVAILABLE:
         'This shipping method is not available for the address.',
@@ -37,6 +37,8 @@ export const en: Messages = {
       DOWNLOAD_UNAVAILABLE: 'This download is not available (any more).',
       PROVIDER_UNAVAILABLE:
         'The payment provider cannot be reached right now. Please try again in a few minutes.',
+      AMOUNT_CHANGED:
+        'The amount has changed. Please check the total and order again.',
       BUSY: 'A change is already running. Please try again.',
       INVALID_INPUT: 'Please check your input.',
       RATE_LIMITED: 'Too many attempts. Please wait a moment and try again.',
@@ -66,6 +68,7 @@ export const en: Messages = {
       rounding: 'Rounding',
       giftCards: 'Gift card',
       total: 'Total',
+      reminderFee: 'Reminder fee',
       amountDue: 'Amount due',
     },
     checkout: {
@@ -181,6 +184,14 @@ export const en: Messages = {
       latePayment: {
         subject: 'Payment after expiry – order {{orderNumber}}',
         body: 'A payment of {{amount}} arrived for the expired or canceled order {{orderNumber}}. Its stock is no longer reserved: fulfil the order by hand or refund it.',
+      },
+      unexpectedPayment: {
+        subject: 'Unexpected payment – order {{orderNumber}}',
+        body: '{{amount}} arrived for order {{orderNumber}} (transaction {{transactionId}}) and was not booked: {{reason}} Check the payment with the payment provider and refund it if needed.',
+      },
+      unexpectedReasons: {
+        already_paid: 'The order was paid already.',
+        amount_mismatch: 'The amount does not match the order.',
       },
       lowStock: {
         subject: 'Low stock: {{product}}',

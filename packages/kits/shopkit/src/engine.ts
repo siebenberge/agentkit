@@ -1,4 +1,5 @@
 import type { StorageAdapter, Where } from './adapter';
+import { normalizeCountry } from './address';
 import { type BankPayment, mentionsNumber, normalizeReference } from './camt';
 import {
   defaultOrderNumber,
@@ -43,6 +44,8 @@ import type {
   ProductTranslations,
   ShippingRate,
   ShopEvent,
+  TaxLine,
+  UnexpectedPaymentReason,
   Variant,
   Weekday,
 } from './types';
@@ -97,8 +100,8 @@ export type ShopOptions = {
     reminderDays?: number[];
     /**
      * Fee per reminder in minor units, without VAT: `[0, 2000]` = first
-     * reminder free, CHF 20.00 with the second. Owed on top of the order
-     * by bank transfer (QR-bill). Default none.
+     * reminder free, CHF 20.00 with the second. Owed on top of the order,
+     * by bank transfer (QR-bill) or online. Default none.
      */
     reminderFees?: number[];
     /**
@@ -204,6 +207,8 @@ export type DiscountInput = {
   startsAt?: Date | null;
   endsAt?: Date | null;
   usageLimit?: number | null;
+  /** Orders one customer may use it for (default: no limit). */
+  usageLimitPerCustomer?: number | null;
   active?: boolean;
 };
 
@@ -294,6 +299,12 @@ export type CheckoutParams = {
    * ask the customer first.
    */
   savePaymentMethod?: boolean;
+  /**
+   * The total the customer saw (`pricing.total`, before gift cards): when it
+   * changed since (price, shipping, discount) nothing is ordered →
+   * `AMOUNT_CHANGED`.
+   */
+  expectedTotal?: number;
   /** Stored on the new order (`order.metadata`), e.g. where it came from. */
   metadata?: Record<string, unknown>;
 };
@@ -321,6 +332,7 @@ export type OrderInput = {
   fulfillmentWindow?: string | null;
   /** Not needed for pickup. */
   shippingAddress?: Address | null;
+  /** Complete for an invoice (unless there is a shipping address). */
   billingAddress?: Address | null;
   note?: string | null;
   discountCode?: string | null;
@@ -384,6 +396,18 @@ export type BankReconciliation = {
   }[];
 };
 
+/** What `deleteCustomerData()` removed. */
+export type CustomerDataDeletion = {
+  /** Carts emptied of personal data and closed. */
+  carts: number;
+  /** Saved payment methods whose token was deleted. */
+  paymentMethods: number;
+  /** Orders made anonymous (`anonymizeOrdersBefore`). */
+  anonymizedOrders: number;
+  /** Orders that still hold the customer's data (retention period). */
+  keptOrders: number;
+};
+
 export type RunDueSummary = {
   expiredOrders: number;
   reminders: number;
@@ -401,6 +425,8 @@ export type OrderQuery = {
   fulfillmentStatus?: Order['fulfillmentStatus'] | Order['fulfillmentStatus'][];
   /** Only orders created at or after this time. */
   createdAfter?: Date;
+  /** Only orders changed at or after this time (paid, shipped, metadata …). */
+  updatedAfter?: Date;
   /** Pickup / delivery day (`YYYY-MM-DD`). */
   fulfillmentDate?: string;
   limit?: number;
@@ -428,6 +454,11 @@ type Pending = ShopEvent[];
 /** Reminder fees of an order; `0` for rows written before 0.9. */
 function owedFee(order: Order) {
   return order.reminderFee ?? 0;
+}
+
+/** What an unpaid order costs now: the amount due and its reminder fees. */
+function owedTotal(order: Order) {
+  return order.amountDue + owedFee(order);
 }
 
 export function createShop(options: ShopOptions) {
@@ -607,9 +638,18 @@ export function createShop(options: ShopOptions) {
       line2: field(address.line2, 70),
       postalCode: field(address.postalCode, 16) ?? '',
       city: field(address.city, 35) ?? '',
-      country: (field(address.country, 2) ?? 'CH').toUpperCase(),
+      country: countryOf(field(address.country, 60)),
       phone: field(address.phone, 30),
     };
+  }
+
+  /** ISO code of an address' country, also from its name (`Schweiz`). */
+  function countryOf(value: string | null) {
+    const country = value === null ? 'CH' : normalizeCountry(value);
+
+    if (!country) invalid('country must be an ISO code like CH');
+
+    return country;
   }
 
   function addressComplete(address: Address | null) {
@@ -688,6 +728,9 @@ export function createShop(options: ShopOptions) {
     if (input.compareAtPrice !== undefined && input.compareAtPrice !== null) {
       checkAmount(input.compareAtPrice, 'compareAtPrice');
     }
+    if (input.weightGrams !== undefined) {
+      checkAmount(input.weightGrams, 'weightGrams');
+    }
     if (input.stock !== undefined && !Number.isSafeInteger(input.stock)) {
       invalid('stock must be an integer');
     }
@@ -739,7 +782,10 @@ export function createShop(options: ShopOptions) {
       if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) invalid('invalid slug');
       fields.slug = slug;
     }
-    if (patch.name !== undefined) fields.name = patch.name.trim();
+    if (patch.name !== undefined) {
+      fields.name = patch.name.trim();
+      if (!fields.name) invalid('name is required');
+    }
     if (patch.description !== undefined) fields.description = patch.description;
     if (patch.kind !== undefined) fields.kind = patch.kind;
     if (patch.status !== undefined) fields.status = patch.status;
@@ -797,6 +843,9 @@ export function createShop(options: ShopOptions) {
 
     if (patch.sku !== undefined) {
       const sku = patch.sku.trim();
+
+      if (!sku || sku.length > 64) invalid('sku is required (max. 64)');
+
       const other = await db.findOne('variant', [
         { field: 'sku', value: sku },
         { field: 'id', operator: 'ne', value: variantId },
@@ -817,7 +866,10 @@ export function createShop(options: ShopOptions) {
     }
     if (patch.name !== undefined) fields.name = patch.name.trim();
     if (patch.options !== undefined) fields.options = patch.options;
-    if (patch.weightGrams !== undefined) fields.weightGrams = patch.weightGrams;
+    if (patch.weightGrams !== undefined) {
+      checkAmount(patch.weightGrams, 'weightGrams');
+      fields.weightGrams = patch.weightGrams;
+    }
     if (patch.trackStock !== undefined) fields.trackStock = patch.trackStock;
     if (patch.allowBackorder !== undefined)
       fields.allowBackorder = patch.allowBackorder;
@@ -858,11 +910,16 @@ export function createShop(options: ShopOptions) {
     }));
   }
 
-  /** Products with their variants, ordered by `sortOrder`, then name. */
+  /**
+   * Products with their variants, ordered by `sortOrder`, then name.
+   * `limit` / `offset` read one page (without: all of them).
+   */
   async function listProducts(
     params: {
       status?: ProductStatus | ProductStatus[];
       includeArchivedVariants?: boolean;
+      limit?: number;
+      offset?: number;
     } = {},
   ): Promise<ProductWithVariants[]> {
     const statuses = inList(params.status);
@@ -874,10 +931,22 @@ export function createShop(options: ShopOptions) {
     });
 
     products.sort(
-      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+      (a, b) =>
+        a.sortOrder - b.sortOrder ||
+        a.name.localeCompare(b.name) ||
+        // the same order on every page
+        a.id.localeCompare(b.id),
     );
 
-    return withVariants(products, params.includeArchivedVariants ?? false);
+    const start = params.offset ?? 0;
+
+    return withVariants(
+      products.slice(
+        start,
+        params.limit === undefined ? undefined : start + params.limit,
+      ),
+      params.includeArchivedVariants ?? false,
+    );
   }
 
   /** By id or slug. */
@@ -1039,6 +1108,17 @@ export function createShop(options: ShopOptions) {
     if (input.minSubtotal !== undefined && input.minSubtotal !== null) {
       checkAmount(input.minSubtotal, 'minSubtotal');
     }
+    for (const name of ['usageLimit', 'usageLimitPerCustomer'] as const) {
+      const limit = input[name];
+
+      if (
+        limit !== undefined &&
+        limit !== null &&
+        (!Number.isSafeInteger(limit) || limit < 1)
+      ) {
+        invalid(`${name} must be a whole number of orders ≥ 1`);
+      }
+    }
   }
 
   async function createDiscount(input: DiscountInput) {
@@ -1068,6 +1148,7 @@ export function createShop(options: ShopOptions) {
         startsAt: input.startsAt ?? null,
         endsAt: input.endsAt ?? null,
         usageLimit: input.usageLimit ?? null,
+        usageLimitPerCustomer: input.usageLimitPerCustomer ?? null,
         usageCount: 0,
         active: input.active ?? true,
         createdAt: date,
@@ -1089,6 +1170,10 @@ export function createShop(options: ShopOptions) {
 
     checkDiscountInput({ ...patch, type: current.type });
 
+    if (patch.value === 0 && current.type !== 'free_shipping') {
+      invalid('value is required');
+    }
+
     const fields: Partial<Discount> = { updatedAt: now() };
 
     if (patch.value !== undefined) fields.value = patch.value;
@@ -1097,6 +1182,9 @@ export function createShop(options: ShopOptions) {
     if (patch.startsAt !== undefined) fields.startsAt = patch.startsAt;
     if (patch.endsAt !== undefined) fields.endsAt = patch.endsAt;
     if (patch.usageLimit !== undefined) fields.usageLimit = patch.usageLimit;
+    if (patch.usageLimitPerCustomer !== undefined) {
+      fields.usageLimitPerCustomer = patch.usageLimitPerCustomer;
+    }
     if (patch.active !== undefined) fields.active = patch.active;
 
     return (await db.update(
@@ -1106,10 +1194,55 @@ export function createShop(options: ShopOptions) {
     ))!;
   }
 
-  function listDiscounts() {
+  /** Newest first; `limit` / `offset` read one page (without: all). */
+  function listDiscounts(params: { limit?: number; offset?: number } = {}) {
     return db.findMany('discount', {
       sortBy: { field: 'createdAt', direction: 'desc' },
+      limit: params.limit,
+      offset: params.offset,
     });
+  }
+
+  /**
+   * Whether a customer has used the code for as many orders as it allows
+   * each (`usageLimitPerCustomer`): orders of the signed-in customer or of
+   * the email address, expired and canceled ones do not count.
+   */
+  async function usedUpBy(
+    d: StorageAdapter,
+    discount: Discount,
+    customer: { externalId: string | null; email: string | null },
+    /** The order being placed. */
+    exceptOrderId?: string,
+  ) {
+    const limit = discount.usageLimitPerCustomer ?? null;
+
+    if (limit === null) return false;
+
+    const used = new Set<string>();
+    const count = async (who: Where<'order'>) => {
+      const orders = await d.findMany('order', {
+        where: [
+          { field: 'discountCode', value: discount.code },
+          { field: 'status', operator: 'in', value: ['pending', 'confirmed'] },
+          who,
+        ],
+        limit: limit + 1,
+      });
+
+      for (const order of orders) {
+        if (order.id !== exceptOrderId) used.add(order.id);
+      }
+    };
+
+    if (customer.externalId) {
+      await count({ field: 'customerExternalId', value: customer.externalId });
+    }
+    if (customer.email) {
+      await count({ field: 'email', value: customer.email.toLowerCase() });
+    }
+
+    return used.size >= limit;
   }
 
   /** The discount behind a code if it can be used right now. */
@@ -1143,7 +1276,7 @@ export function createShop(options: ShopOptions) {
         { field: 'code', value: code },
       ]);
 
-      if (!discount) return;
+      if (!discount) return null;
 
       if (
         delta > 0 &&
@@ -1165,7 +1298,7 @@ export function createShop(options: ShopOptions) {
         },
       );
 
-      if (updated) return;
+      if (updated) return updated;
     }
 
     throw new ShopError('BUSY', 'Discount is changing, try again');
@@ -1268,6 +1401,17 @@ export function createShop(options: ShopOptions) {
     }
 
     return card;
+  }
+
+  /** What the gift cards of these codes can pay together right now. */
+  async function giftCardBalance(codes: string[]) {
+    let balance = 0;
+
+    for (const code of codes) {
+      balance += (await usableGiftCard(db, code))?.balance ?? 0;
+    }
+
+    return balance;
   }
 
   async function changeGiftCardBalance(
@@ -1535,6 +1679,10 @@ export function createShop(options: ShopOptions) {
       discountCode: discount.code,
     });
 
+    // used up by this customer (`usageLimitPerCustomer`)
+    if (pricing.discount.status === 'none') {
+      throw new ShopError('DISCOUNT_INVALID', 'Code was used already');
+    }
     if (pricing.discount.status === 'not_applicable') {
       throw new ShopError(
         'DISCOUNT_NOT_APPLICABLE',
@@ -1933,9 +2081,17 @@ export function createShop(options: ShopOptions) {
   ): Promise<CartSummary> {
     const loaded = await loadLines(d, cart.items, cart.locale);
     const priced = loaded.filter((line) => line.issue !== 'NOT_FOR_SALE');
-    const discount = cart.discountCode
+    const usable = cart.discountCode
       ? await usableDiscount(d, cart.discountCode)
       : null;
+    const discount =
+      usable &&
+      !(await usedUpBy(d, usable, {
+        externalId: cart.customerExternalId,
+        email: cart.email,
+      }))
+        ? usable
+        : null;
     const country = cart.shippingAddress?.country ?? null;
 
     // shipping options depend on the weight and the discounted value
@@ -2122,6 +2278,16 @@ export function createShop(options: ShopOptions) {
       );
     }
 
+    if (
+      params.expectedTotal !== undefined &&
+      params.expectedTotal !== pricing.total
+    ) {
+      throw new ShopError(
+        'AMOUNT_CHANGED',
+        `The total is ${pricing.total}, not ${params.expectedTotal}`,
+      );
+    }
+
     const codes = [
       ...new Set((params.giftCardCodes ?? []).map(normalizeGiftCardCode)),
     ].filter(Boolean);
@@ -2145,6 +2311,43 @@ export function createShop(options: ShopOptions) {
       params.customerExternalId !== undefined
         ? params.customerExternalId
         : cart.customerExternalId;
+    const shippingAddress = pricing.shipping?.pickup
+      ? null
+      : cart.shippingAddress;
+    // a name-only billing address (agents, pickup) defers to a delivery's
+    const billingAddress =
+      shippingAddress && !addressComplete(cart.billingAddress)
+        ? shippingAddress
+        : (cart.billingAddress ?? shippingAddress);
+
+    // `invoice.allow` is the app's code and may use the database: asked
+    // before the transaction, which would wait for a connection it holds
+    const expectedDue = Math.max(
+      0,
+      pricing.total - (await giftCardBalance(codes)),
+    );
+
+    if (expectedDue > 0) {
+      const allowed = await paymentMethodsFor(
+        cart,
+        expectedDue,
+        customerExternalId,
+      );
+
+      if (!allowed.includes(method)) {
+        throw new ShopError(
+          'PAYMENT_METHOD_UNAVAILABLE',
+          `${method} is not offered`,
+        );
+      }
+      if (method === 'invoice' && !addressComplete(billingAddress)) {
+        throw new ShopError(
+          'ADDRESS_REQUIRED',
+          'An invoice needs a billing address',
+        );
+      }
+    }
+
     const orderId = generateId();
     const date = now();
     const number = await generateNumber({ now: date, orderId });
@@ -2176,16 +2379,33 @@ export function createShop(options: ShopOptions) {
 
       // 2. stock
       const changes: { variant: Variant; before: number }[] = [];
+      const lines: OrderLine[] = [];
 
       for (const line of pricing.lines) {
-        changes.push(await changeStock(d, line.variantId, -line.quantity));
+        const change = await changeStock(d, line.variantId, -line.quantity);
+
+        changes.push(change);
+        // tracking can be switched on or off before the units come back
+        lines.push({ ...line, stockTaken: change.variant.trackStock });
       }
 
       events.push(...(await lowStockEvents(d, changes)));
 
       // 3. discount usage
       if (pricing.discount.status === 'applied') {
-        await changeDiscountUsage(d, pricing.discount.code, 1);
+        const discount = await changeDiscountUsage(d, pricing.discount.code, 1);
+
+        // counted after the usage changed: another order of the customer
+        // with this code has to wait for this one
+        if (
+          discount &&
+          (await usedUpBy(d, discount, {
+            externalId: customerExternalId,
+            email: cart.email,
+          }))
+        ) {
+          throw new ShopError('DISCOUNT_INVALID', 'Code was used already');
+        }
       }
 
       // 4. gift cards
@@ -2216,26 +2436,13 @@ export function createShop(options: ShopOptions) {
       const paymentMethod: OrderPaymentMethod =
         amountDue === 0 ? 'none' : method;
 
-      if (paymentMethod !== 'none') {
-        const allowed = await paymentMethodsFor(
-          cart,
-          amountDue,
-          customerExternalId,
-        );
-
-        if (!allowed.includes(paymentMethod)) {
-          throw new ShopError(
-            'PAYMENT_METHOD_UNAVAILABLE',
-            `${paymentMethod} is not offered`,
-          );
-        }
+      // a gift card was used elsewhere since the payment method was checked
+      if (amountDue !== expectedDue) {
+        throw new ShopError('BUSY', 'A gift card changed, try again');
       }
 
       const placedNow = paymentMethod !== 'online';
       const paidNow = paymentMethod === 'none';
-      const shippingAddress = pricing.shipping?.pickup
-        ? null
-        : cart.shippingAddress;
       const firstReminder = reminderDays[0];
       const dueAt =
         paymentMethod === 'invoice'
@@ -2258,14 +2465,10 @@ export function createShop(options: ShopOptions) {
         paymentMethod,
         currency,
         taxInclusive: pricing.taxInclusive,
-        lines: await withDownloads(d, pricing.lines),
+        lines: await withDownloads(d, lines),
         shipping: pricing.shipping,
         shippingAddress,
-        // a name-only billing address (agents, pickup) defers to a delivery's
-        billingAddress:
-          shippingAddress && !addressComplete(cart.billingAddress)
-            ? shippingAddress
-            : (cart.billingAddress ?? shippingAddress),
+        billingAddress,
         discountCode:
           pricing.discount.status === 'applied' ? pricing.discount.code : null,
         itemsSubtotal: pricing.itemsSubtotal,
@@ -2291,6 +2494,7 @@ export function createShop(options: ShopOptions) {
         reserved: true,
         paymentAttempts: 0,
         paymentUrl: null,
+        paymentPageReference: null,
         paidVia: null,
         providerTransactionId: null,
         paymentReference: null,
@@ -2368,7 +2572,7 @@ export function createShop(options: ShopOptions) {
    * the provider reference unique (two tabs paying the same order get two
    * pages), and a pending order gets the full time again. `charge` marks a
    * charge of a saved payment method in flight: no other payment of the
-   * order starts until it is resolved.
+   * order starts until it is resolved, and its payment page is closed.
    */
   async function claimPaymentAttempt(
     order: Order,
@@ -2413,6 +2617,7 @@ export function createShop(options: ShopOptions) {
           paymentAttempts: current.paymentAttempts + 1,
           ...(params.charge
             ? {
+                paymentPageReference: null,
                 metadata: {
                   ...current.metadata,
                   pendingCharge: {
@@ -2435,11 +2640,32 @@ export function createShop(options: ShopOptions) {
           ),
         },
       );
+
+      if (claimed && params.charge) {
+        await closePaymentPage(current.paymentPageReference);
+      }
     }
 
     if (!claimed) throw new ShopError('BUSY', 'Order is changing, try again');
 
     return claimed;
+  }
+
+  /**
+   * Takes a payment page that must not be paid any more offline (best
+   * effort: a payment that arrives anyway is handled by the webhook).
+   */
+  async function closePaymentPage(reference: string | null | undefined) {
+    if (!reference || !provider?.cancelHostedPayment) return;
+
+    try {
+      await provider.cancelHostedPayment(reference);
+    } catch (error) {
+      logger.error(
+        { error, reference },
+        'shop: payment page could not be closed',
+      );
+    }
   }
 
   function paymentReference(order: Order) {
@@ -2476,7 +2702,7 @@ export function createShop(options: ShopOptions) {
           ? 'charge_and_save'
           : 'charge',
         referenceId: paymentReference(claimed),
-        amount: claimed.amountDue,
+        amount: owedTotal(claimed),
         currency: claimed.currency,
         purpose: interpolate(m.payment.purpose, { number: claimed.number }),
         customer: {
@@ -2486,6 +2712,10 @@ export function createShop(options: ShopOptions) {
         successUrl: urls.successUrl,
         cancelUrl: urls.cancelUrl,
         failedUrl: urls.failedUrl ?? urls.cancelUrl,
+        // no payment after the order expired (invoice orders do not)
+        ...(claimed.status === 'pending'
+          ? { expiresInMinutes: Math.max(1, Math.floor(checkoutHours * 60)) }
+          : {}),
       });
     } catch (error) {
       logger.error({ error, orderId: claimed.id }, 'shop: payment page failed');
@@ -2497,11 +2727,41 @@ export function createShop(options: ShopOptions) {
 
     const updated = await db.update(
       'order',
-      [{ field: 'id', value: claimed.id }],
-      { paymentUrl: page.url, updatedAt: now() },
+      [
+        { field: 'id', value: claimed.id },
+        { field: 'status', value: claimed.status },
+        { field: 'paymentStatus', value: 'unpaid' },
+        { field: 'paymentAttempts', value: claimed.paymentAttempts },
+      ],
+      {
+        paymentUrl: page.url,
+        paymentPageReference: page.reference,
+        updatedAt: now(),
+      },
     );
 
-    return { url: page.url, order: updated ?? claimed };
+    if (updated) {
+      // the page before this one is not needed any more
+      if (claimed.paymentPageReference !== page.reference) {
+        await closePaymentPage(claimed.paymentPageReference);
+      }
+
+      return { url: page.url, order: updated };
+    }
+
+    const current = await getOrder(claimed.id);
+
+    // paid, canceled or expired while the page was created
+    if (
+      current?.paymentStatus !== 'unpaid' ||
+      current.status !== claimed.status
+    ) {
+      await closePaymentPage(page.reference);
+      throw new ShopError('INVALID_STATE', 'Order cannot be paid');
+    }
+
+    // another tab opened a page meanwhile: both can be paid
+    return { url: page.url, order: current };
   }
 
   /**
@@ -2740,6 +3000,7 @@ export function createShop(options: ShopOptions) {
       await settle(order.id, {
         via: 'provider',
         transactionId: pending.transactionId,
+        reference: pending.reference,
       });
       throw new ShopError('INVALID_STATE', 'Order is paid');
     }
@@ -2790,11 +3051,11 @@ export function createShop(options: ShopOptions) {
     }
     if (
       params.expectedAmount !== undefined &&
-      params.expectedAmount !== order.amountDue
+      params.expectedAmount !== owedTotal(order)
     ) {
       throw new ShopError(
         'AMOUNT_CHANGED',
-        `The amount due is ${order.amountDue}, not ${params.expectedAmount}`,
+        `The amount due is ${owedTotal(order)}, not ${params.expectedAmount}`,
       );
     }
 
@@ -2818,7 +3079,7 @@ export function createShop(options: ShopOptions) {
     try {
       result = await provider.chargeToken({
         token: method.token,
-        amount: claimed.amountDue,
+        amount: owedTotal(claimed),
         currency: claimed.currency,
         referenceId: paymentReference(claimed),
         purpose: interpolate(m.payment.purpose, { number: claimed.number }),
@@ -2835,6 +3096,8 @@ export function createShop(options: ShopOptions) {
       const paid = await settle(claimed.id, {
         via: 'provider',
         transactionId: result.transactionId,
+        amount: owedTotal(claimed),
+        reference: paymentReference(claimed),
       });
 
       return { status: 'paid', order: paid ?? (await getOrder(claimed.id))! };
@@ -3241,7 +3504,15 @@ export function createShop(options: ShopOptions) {
   async function settle(
     orderId: string,
     params:
-      | { via: 'provider'; transactionId: string; paidAt?: Date }
+      | {
+          via: 'provider';
+          transactionId: string;
+          paidAt?: Date;
+          /** What was paid, if known: at least the order's `amountDue`. */
+          amount?: number;
+          /** Payment reference of the attempt that was paid. */
+          reference?: string;
+        }
       | { via: 'manual'; reference: string | null; paidAt?: Date },
   ): Promise<Order | null> {
     const result = await transaction(async (d) => {
@@ -3269,8 +3540,21 @@ export function createShop(options: ShopOptions) {
             paidAt: params.paidAt ?? now(),
             paidVia: params.via,
             ...(params.via === 'provider'
-              ? { providerTransactionId: params.transactionId }
+              ? {
+                  providerTransactionId: params.transactionId,
+                  // paid on a page from before the reminder: the fee is waived
+                  ...(params.amount !== undefined &&
+                  params.amount < owedTotal(order)
+                    ? {
+                        reminderFee: Math.max(
+                          0,
+                          params.amount - order.amountDue,
+                        ),
+                      }
+                    : {}),
+                }
               : { paymentReference: params.reference }),
+            paymentPageReference: null,
             expiresAt: null,
             nextReminderAt: null,
             updatedAt: now(),
@@ -3291,7 +3575,17 @@ export function createShop(options: ShopOptions) {
           events.push(...(await issueOrderGiftCards(d, paid)));
         }
 
-        return { order: paid, events };
+        return {
+          order: paid,
+          events,
+          // open pages would collect the money a second time – not the page
+          // that was just paid
+          openPage:
+            params.via === 'provider' &&
+            params.reference === paymentReference(order)
+              ? null
+              : order.paymentPageReference,
+        };
       }
 
       throw new ShopError('BUSY', 'Order is changing, try again');
@@ -3299,6 +3593,7 @@ export function createShop(options: ShopOptions) {
 
     if (!result) return null;
 
+    await closePaymentPage(result.openPage);
     await emit(result.events);
 
     return result.order;
@@ -3410,7 +3705,7 @@ export function createShop(options: ShopOptions) {
       }
 
       // reminder fees are owed on top of the order
-      const owed = order.amountDue + owedFee(order);
+      const owed = owedTotal(order);
 
       if (payment.amount < owed) {
         result.underpaid.push({
@@ -3458,6 +3753,12 @@ export function createShop(options: ShopOptions) {
     );
   }
 
+  function isRefundEvent(
+    event: ProviderEvent,
+  ): event is Extract<ProviderEvent, { type: 'payment.refunded' }> {
+    return event.type === 'payment.refunded' && 'refundId' in event;
+  }
+
   function isSavedMethodEvent(
     event: ProviderEvent,
   ): event is Extract<ProviderEvent, { type: 'payment_method.saved' }> {
@@ -3467,6 +3768,11 @@ export function createShop(options: ShopOptions) {
   async function applyProviderEvent(event: ProviderEvent) {
     if (isSavedMethodEvent(event)) {
       await savePaymentMethodOf(event);
+      return;
+    }
+
+    if (isRefundEvent(event)) {
+      await applyProviderRefund(event);
       return;
     }
 
@@ -3496,44 +3802,67 @@ export function createShop(options: ShopOptions) {
     }
 
     const success = event;
+    const matches =
+      success.currency.toUpperCase() === order.currency &&
+      success.amount >= order.amountDue;
 
-    if (
-      success.currency.toUpperCase() !== order.currency ||
-      success.amount < order.amountDue
-    ) {
-      logger.error(
-        { orderId, amount: success.amount, currency: success.currency },
-        'shop: payment does not match the order',
-      );
-      return;
+    if (order.paymentStatus === 'unpaid') {
+      if (!matches) {
+        await reportUnexpectedPayment(order, success, 'amount_mismatch');
+        return;
+      }
+
+      const paid = await settle(order.id, {
+        via: 'provider',
+        transactionId: success.transactionId,
+        amount: success.amount,
+        reference: success.referenceId,
+      });
+
+      if (paid) return;
     }
-
-    const paid = await settle(order.id, {
-      via: 'provider',
-      transactionId: success.transactionId,
-    });
-
-    if (paid) return;
 
     // paid already: a redelivered webhook, or a second payment (two payment
     // pages of the order, a bank transfer and an online payment) – that one
     // has to be given back
     const current = await getOrder(order.id);
 
-    if (
-      current &&
-      current.paymentStatus !== 'unpaid' &&
-      current.providerTransactionId !== success.transactionId
-    ) {
-      logger.error(
-        {
-          orderId: order.id,
-          transactionId: success.transactionId,
-          paidWith: current.providerTransactionId ?? current.paymentReference,
-        },
-        'shop: order paid twice – refund the second payment',
-      );
+    if (current && current.providerTransactionId !== success.transactionId) {
+      await reportUnexpectedPayment(current, success, 'already_paid');
     }
+  }
+
+  /** Money that settles no order: logged, and told by `payment.unexpected`. */
+  async function reportUnexpectedPayment(
+    order: Order,
+    payment: { transactionId: string; amount: number; currency: string },
+    reason: UnexpectedPaymentReason,
+  ) {
+    logger.error(
+      {
+        orderId: order.id,
+        transactionId: payment.transactionId,
+        amount: payment.amount,
+        currency: payment.currency,
+        ...(reason === 'already_paid'
+          ? { paidWith: order.providerTransactionId ?? order.paymentReference }
+          : {}),
+      },
+      reason === 'already_paid'
+        ? 'shop: order paid twice – refund the second payment'
+        : 'shop: payment does not match the order',
+    );
+
+    await emit([
+      {
+        type: 'payment.unexpected',
+        order,
+        transactionId: payment.transactionId,
+        amount: payment.amount,
+        currency: payment.currency.toUpperCase(),
+        reason,
+      },
+    ]);
   }
 
   /**
@@ -3740,6 +4069,13 @@ export function createShop(options: ShopOptions) {
         value: query.createdAfter,
       });
     }
+    if (query.updatedAfter) {
+      where.push({
+        field: 'updatedAt',
+        operator: 'gte',
+        value: query.updatedAfter,
+      });
+    }
     if (query.fulfillmentDate) {
       where.push({ field: 'fulfillmentDate', value: query.fulfillmentDate });
     }
@@ -3878,6 +4214,8 @@ export function createShop(options: ShopOptions) {
   async function releaseHoldings(d: StorageAdapter, order: Order) {
     if (order.reserved) {
       for (const line of order.lines) {
+        if (line.stockTaken === false) continue;
+
         await changeStock(d, line.variantId, line.quantity).catch(
           (error: unknown) => {
             // variant deleted meanwhile: nothing to give back
@@ -3903,7 +4241,7 @@ export function createShop(options: ShopOptions) {
     reason: string | null,
     from: OrderStatus[] = ['pending'],
   ) {
-    return transaction(async (d) => {
+    const result = await transaction(async (d) => {
       // compare-and-set on everything the release depends on: a payment,
       // refund or restock committing in between means read again
       for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
@@ -3939,6 +4277,7 @@ export function createShop(options: ShopOptions) {
             reserved: false,
             giftCardsReleased:
               order.paymentStatus === 'unpaid' && order.giftCards.length > 0,
+            paymentPageReference: null,
             expiresAt: null,
             nextReminderAt: null,
             canceledAt: now(),
@@ -3951,11 +4290,16 @@ export function createShop(options: ShopOptions) {
 
         await releaseHoldings(d, order);
 
-        return released;
+        return { released, openPage: order.paymentPageReference };
       }
 
       throw new ShopError('BUSY', 'Order is changing, try again');
     });
+
+    // the page of an expired order has expired by itself
+    if (status === 'canceled') await closePaymentPage(result?.openPage);
+
+    return result?.released ?? null;
   }
 
   /**
@@ -3995,7 +4339,65 @@ export function createShop(options: ShopOptions) {
     return order.giftCardsReleased;
   }
 
-  /** Value of the gift card lines whose cards were issued (paid orders). */
+  /** What was paid for the order, by payment and gift cards. */
+  function paidTotalOf(order: Order) {
+    return order.total - (giftCardsReturned(order) ? order.giftCardTotal : 0);
+  }
+
+  function refundedSum(order: Order, key: 'toPayment' | 'toGiftCards') {
+    return order.refunds.reduce((acc, refund) => acc + refund[key], 0);
+  }
+
+  /**
+   * Part of the next refund that is for vouchers bought with the order:
+   * goods are refunded first.
+   */
+  function voucherShare(order: Order, issuedValue: number, amount: number) {
+    const goods = paidTotalOf(order) - issuedValue;
+    const share = (refunded: number) => Math.max(0, refunded - goods);
+
+    return share(order.refundedTotal + amount) - share(order.refundedTotal);
+  }
+
+  /**
+   * VAT that goes back with the next refund: the refund's share of the goods
+   * (vouchers carry none), over the rates of the order. All refunds together
+   * give back exactly the order's VAT.
+   */
+  function refundTaxLines(
+    order: Order,
+    issuedValue: number,
+    amount: number,
+  ): TaxLine[] {
+    const goods = paidTotalOf(order) - issuedValue;
+    const from = Math.min(order.refundedTotal, goods);
+    const to = Math.min(order.refundedTotal + amount, goods);
+
+    if (goods <= 0 || to <= from) return [];
+
+    const part = (value: number) =>
+      Math.round((value * to) / goods) - Math.round((value * from) / goods);
+
+    return order.taxLines
+      .filter((line) => line.rateBps > 0)
+      .map((line) => {
+        const gross = part(line.gross);
+        const taxPart = part(line.tax);
+
+        return {
+          rateBps: line.rateBps,
+          net: gross - taxPart,
+          tax: taxPart,
+          gross,
+        };
+      })
+      .filter((line) => line.gross !== 0);
+  }
+
+  /**
+   * Gift cards the order bought, once issued: the value of their lines, and
+   * what is still on them (a disabled card keeps its balance).
+   */
   async function issuedGiftCards(d: StorageAdapter, order: Order) {
     const cards = await d.findMany('giftCard', {
       where: [{ field: 'orderId', value: order.id }],
@@ -4008,8 +4410,9 @@ export function createShop(options: ShopOptions) {
             0,
           )
         : 0;
+    const unspent = cards.reduce((acc, card) => acc + card.balance, 0);
 
-    return { cards, value };
+    return { cards, value, unspent };
   }
 
   /**
@@ -4050,12 +4453,8 @@ export function createShop(options: ShopOptions) {
           );
         }
 
-        const sum = (
-          key: 'toPayment' | 'toGiftCards' | 'fromIssuedGiftCards',
-        ) => order.refunds.reduce((acc, refund) => acc + refund[key], 0);
         const cardTotal = giftCardsReturned(order) ? 0 : order.giftCardTotal;
-        const paidTotal =
-          order.total - (giftCardsReturned(order) ? order.giftCardTotal : 0);
+        const paidTotal = paidTotalOf(order);
         const refundable = paidTotal - order.refundedTotal;
         const amount = params.amount ?? refundable;
 
@@ -4066,28 +4465,22 @@ export function createShop(options: ShopOptions) {
         // vouchers bought with the order are refunded last, and only with
         // the balance that is still on them
         const issued = await issuedGiftCards(d, order);
-        const goodsTotal = paidTotal - issued.value;
-        const voucherShare = (refunded: number) =>
-          Math.max(0, refunded - goodsTotal);
-        const fromIssued =
-          voucherShare(order.refundedTotal + amount) -
-          voucherShare(order.refundedTotal);
-        const unspent = issued.cards.reduce(
-          (acc, card) => acc + (card.status === 'active' ? card.balance : 0),
-          0,
-        );
+        const fromIssued = voucherShare(order, issued.value, amount);
 
-        if (fromIssued > unspent) {
+        if (fromIssued > issued.unspent) {
           throw new ShopError(
             'REFUND_TOO_HIGH',
             'The gift cards of this order were used already',
           );
         }
 
-        const toPayment = Math.min(amount, order.amountDue - sum('toPayment'));
+        const toPayment = Math.min(
+          amount,
+          order.amountDue - refundedSum(order, 'toPayment'),
+        );
         const toGiftCards = Math.min(
           amount - toPayment,
-          cardTotal - sum('toGiftCards'),
+          cardTotal - refundedSum(order, 'toGiftCards'),
         );
         const viaProvider =
           toPayment > 0 &&
@@ -4108,6 +4501,7 @@ export function createShop(options: ShopOptions) {
               : 'gift_card',
           providerRefundId: null,
           reason: params.reason?.slice(0, 500) ?? null,
+          taxLines: refundTaxLines(order, issued.value, amount),
           createdAt: now().toISOString(),
         };
         const refundedTotal = order.refundedTotal + refund.amount;
@@ -4235,15 +4629,143 @@ export function createShop(options: ShopOptions) {
       }
 
       // the money moved: only the record of its id may fail from here on
-      refund.providerRefundId = refundId;
       result = await rewriteRefunds(before.id, (refunds) =>
-        refunds.map((entry) => (entry.id === refund.id ? refund : entry)),
+        refunds.map((entry) => {
+          if (entry.id !== refund.id) return entry;
+
+          // the provider's notification may have been faster
+          refund.providerRefundId = entry.providerRefundId ?? refundId;
+
+          return refund;
+        }),
       );
     }
 
     await emit([{ type: 'order.refunded', order: result, refund }]);
 
     return { order: result, refund };
+  }
+
+  /**
+   * A refund or chargeback the provider reports: one made in its dashboard is
+   * recorded like `refundOrder` (without restocking); one made by
+   * `refundOrder` is on record already.
+   */
+  async function applyProviderRefund(
+    event: Extract<ProviderEvent, { type: 'payment.refunded' }>,
+  ) {
+    const orderId = orderIdFromReference(event.referenceId);
+
+    if (!orderId) return;
+
+    const recorded = await transaction(async (d) => {
+      for (let attempt = 0; attempt < CAS_ATTEMPTS; attempt++) {
+        const order = await d.findOne('order', [
+          { field: 'id', value: orderId },
+        ]);
+
+        // e.g. the second payment of an order paid twice: it never counted
+        if (
+          !order ||
+          order.paymentStatus === 'unpaid' ||
+          order.providerTransactionId !== event.transactionId ||
+          order.currency !== event.currency.toUpperCase()
+        ) {
+          logger.info(
+            { orderId, transactionId: event.transactionId },
+            'shop: refund of a payment that did not settle this order',
+          );
+          return null;
+        }
+        if (
+          order.refunds.some(
+            (entry) => entry.providerRefundId === event.refundId,
+          )
+        ) {
+          return null;
+        }
+
+        const unchanged: Where<'order'>[] = [
+          { field: 'id', value: order.id },
+          { field: 'refundedTotal', value: order.refundedTotal },
+          { field: 'updatedAt', value: order.updatedAt },
+        ];
+        const updatedAt = new Date(
+          Math.max(now().getTime(), order.updatedAt.getTime() + 1),
+        );
+        // our own refund: reported before its id was stored, or the provider
+        // answered it with the id of the payment
+        const own = order.refunds.find(
+          (entry) =>
+            entry.method === 'provider' &&
+            entry.toPayment === event.amount &&
+            (entry.providerRefundId === null ||
+              entry.providerRefundId === event.transactionId),
+        );
+
+        if (own) {
+          const known = await d.update('order', unchanged, {
+            refunds: order.refunds.map((entry) =>
+              entry.id === own.id
+                ? { ...entry, providerRefundId: event.refundId }
+                : entry,
+            ),
+            updatedAt,
+          });
+
+          if (known) return null;
+          continue;
+        }
+
+        const amount = Math.min(
+          event.amount,
+          order.amountDue - refundedSum(order, 'toPayment'),
+          paidTotalOf(order) - order.refundedTotal,
+        );
+
+        if (amount <= 0) return null;
+
+        const issued = await issuedGiftCards(d, order);
+        const refund: OrderRefund = {
+          id: generateId(),
+          amount,
+          toPayment: amount,
+          toGiftCards: 0,
+          // the money is gone: what was spent already cannot be taken back
+          fromIssuedGiftCards: Math.min(
+            voucherShare(order, issued.value, amount),
+            issued.unspent,
+          ),
+          method: 'provider',
+          providerRefundId: event.refundId,
+          reason: null,
+          taxLines: refundTaxLines(order, issued.value, amount),
+          ...(event.chargeback ? { chargeback: true as const } : {}),
+          createdAt: now().toISOString(),
+        };
+        const refundedTotal = order.refundedTotal + amount;
+        const updated = await d.update('order', unchanged, {
+          refunds: [...order.refunds, refund],
+          refundedTotal,
+          paymentStatus:
+            refundedTotal >= paidTotalOf(order)
+              ? 'refunded'
+              : 'partially_refunded',
+          updatedAt,
+        });
+
+        if (!updated) continue;
+
+        await applyRefundEffects(d, order, refund, false, 1);
+
+        return { order: updated, refund };
+      }
+
+      // answered 500: the provider delivers the notification again
+      throw new ShopError('BUSY', 'Order is changing, try again');
+    });
+
+    if (recorded) await emit([{ type: 'order.refunded', ...recorded }]);
   }
 
   /** A provider error after which the refund may have gone through. */
@@ -4296,7 +4818,7 @@ export function createShop(options: ShopOptions) {
 
         const share = Math.min(take, card.balance);
 
-        if (share > 0 && card.status === 'active') {
+        if (share > 0) {
           await changeGiftCardBalance(d, card.id, -share);
           takenFromIssued.push({ giftCardId: card.id, amount: share });
           take -= share;
@@ -4313,6 +4835,8 @@ export function createShop(options: ShopOptions) {
 
     if (restock) {
       for (const line of order.lines) {
+        if (line.stockTaken === false) continue;
+
         await changeStock(d, line.variantId, direction * line.quantity, {
           force: true,
         }).catch((error: unknown) => {
@@ -4349,6 +4873,149 @@ export function createShop(options: ShopOptions) {
     }
 
     throw new ShopError('BUSY', 'Order is changing, try again');
+  }
+
+  /**
+   * When the reminder after `level` is due: `reminderDays` after the due
+   * date. After a reminder that went out more than a day late (cron job
+   * down), the customer still gets the days between the two.
+   */
+  function nextReminderAt(order: Order, level: number) {
+    const days = reminderDays[level];
+
+    if (days === undefined || !order.dueAt) return null;
+
+    const planned = order.dueAt.getTime() + days * DAY;
+    const date = now().getTime();
+    const late = order.nextReminderAt
+      ? date - order.nextReminderAt.getTime() > DAY
+      : false;
+    const gap = Math.max(1, days - (reminderDays[level - 1] ?? 0)) * DAY;
+
+    return new Date(late ? Math.max(planned, date + gap) : planned);
+  }
+
+  // ------------------------------------------------------------ customers
+
+  /**
+   * Deletes a customer's personal data (right to erasure): carts are emptied
+   * and closed, saved payment methods lose their token. Orders are business
+   * records with a retention period (10 years in Switzerland) and stay as
+   * they are; with `anonymizeOrdersBefore`, older ones that are closed keep
+   * only products and amounts. Give the signed-in customer's id, the email
+   * address, or both.
+   */
+  async function deleteCustomerData(params: {
+    customerExternalId?: string | null;
+    email?: string | null;
+    anonymizeOrdersBefore?: Date;
+  }): Promise<CustomerDataDeletion> {
+    const externalId = params.customerExternalId?.trim() ?? '';
+    const email = params.email?.trim().toLowerCase() ?? '';
+
+    if (!externalId && !email) {
+      invalid('customerExternalId or email is required');
+    }
+
+    const result: CustomerDataDeletion = {
+      carts: 0,
+      paymentMethods: 0,
+      anonymizedOrders: 0,
+      keptOrders: 0,
+    };
+    const who: { field: 'customerExternalId' | 'email'; value: string }[] = [
+      ...(externalId
+        ? [{ field: 'customerExternalId' as const, value: externalId }]
+        : []),
+      ...(email ? [{ field: 'email' as const, value: email }] : []),
+    ];
+
+    for (const where of who) {
+      const carts = await db.findMany('cart', { where: [where] });
+
+      for (const cart of carts) {
+        await db.update('cart', [{ field: 'id', value: cart.id }], {
+          customerExternalId: null,
+          email: null,
+          shippingAddress: null,
+          billingAddress: null,
+          note: null,
+          items: [],
+          discountCode: null,
+          ...(cart.status === 'active' ? { status: 'abandoned' as const } : {}),
+          updatedAt: now(),
+        });
+        result.carts += 1;
+      }
+    }
+
+    if (externalId) {
+      const methods = await db.findMany('paymentMethod', {
+        where: [{ field: 'customerExternalId', value: externalId }],
+      });
+
+      for (const method of methods) {
+        await db.update('paymentMethod', [{ field: 'id', value: method.id }], {
+          customerExternalId: `deleted_${method.id}`,
+          token: `deleted_${method.id}`,
+          status: 'inactive',
+          brand: null,
+          last4: null,
+          expiry: null,
+          updatedAt: now(),
+        });
+        result.paymentMethods += 1;
+      }
+    }
+
+    const before = params.anonymizeOrdersBefore?.getTime();
+    const seen = new Set<string>();
+
+    for (const where of who) {
+      for (const order of await db.findMany('order', { where: [where] })) {
+        if (seen.has(order.id)) continue;
+        seen.add(order.id);
+
+        // money or goods are still on their way
+        const open =
+          order.status === 'pending' ||
+          (order.status === 'confirmed' &&
+            (order.paymentStatus === 'unpaid' ||
+              order.fulfillmentStatus === 'unfulfilled'));
+
+        if (
+          before === undefined ||
+          open ||
+          order.createdAt.getTime() >= before
+        ) {
+          result.keptOrders += 1;
+          continue;
+        }
+
+        await db.update('order', [{ field: 'id', value: order.id }], {
+          customerExternalId: null,
+          email: '',
+          shippingAddress: null,
+          billingAddress: null,
+          note: null,
+          cancelReason: null,
+          trackingNumber: null,
+          trackingUrl: null,
+          refunds: order.refunds.map((refund) => ({ ...refund, reason: null })),
+          metadata: {},
+          // links in old emails stop working
+          accessToken: generateToken(),
+          updatedAt: now(),
+        });
+        await db.update('giftCard', [{ field: 'orderId', value: order.id }], {
+          recipientEmail: null,
+          updatedAt: now(),
+        });
+        result.anonymizedOrders += 1;
+      }
+    }
+
+    return result;
   }
 
   // ------------------------------------------------------------ runDue
@@ -4424,7 +5091,7 @@ export function createShop(options: ShopOptions) {
 
     for (const order of overdue) {
       const level = order.remindersSent + 1;
-      const nextDays = reminderDays[level];
+      const fee = reminderFees[level - 1] ?? 0;
       const reminded = await db.update(
         'order',
         [
@@ -4434,16 +5101,17 @@ export function createShop(options: ShopOptions) {
         ],
         {
           remindersSent: level,
-          reminderFee: owedFee(order) + (reminderFees[level - 1] ?? 0),
-          nextReminderAt:
-            nextDays !== undefined && order.dueAt
-              ? new Date(order.dueAt.getTime() + nextDays * DAY)
-              : null,
+          reminderFee: owedFee(order) + fee,
+          nextReminderAt: nextReminderAt(order, level),
+          // the open payment page does not ask for the new fee
+          ...(fee > 0 ? { paymentPageReference: null } : {}),
           updatedAt: now(),
         },
       );
 
       if (!reminded) continue;
+
+      if (fee > 0) await closePaymentPage(order.paymentPageReference);
 
       summary.reminders += 1;
       await emit([{ type: 'order.payment_reminder', order: reminded, level }]);
@@ -4542,6 +5210,8 @@ export function createShop(options: ShopOptions) {
     markDelivered,
     cancelOrder,
     refundOrder,
+    // customers
+    deleteCustomerData,
     // payments & jobs
     handleWebhook,
     applyProviderEvent,

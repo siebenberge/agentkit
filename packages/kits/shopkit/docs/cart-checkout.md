@@ -97,7 +97,7 @@ is optional: `undefined` leaves it, `null` clears it.
 | Field | Checked |
 |---|---|
 | `email` | Trimmed and lower-cased; an invalid address fails with `INVALID_INPUT` |
-| `shippingAddress`, `billingAddress` | Trimmed and cut to length (name, company, line1, line2: 70; postal code 16; city 35; phone 30); `country` upper case, default `CH` |
+| `shippingAddress`, `billingAddress` | Trimmed and cut to length (name, company, line1, line2: 70; postal code 16; city 35; phone 30); `country` an ISO code, default `CH` – names such as `Schweiz` or `France` become the code (0.11), other text fails with `INVALID_INPUT` |
 | `shippingRateId` | One of `shipping.rates`, else `SHIPPING_RATE_UNAVAILABLE` |
 | `fulfillmentDate` | `YYYY-MM-DD` (`INVALID_INPUT`) and offered by the rate (`FULFILLMENT_DATE_UNAVAILABLE`) |
 | `fulfillmentWindow` | One of the rate's time windows (`FULFILLMENT_DATE_UNAVAILABLE`) |
@@ -149,8 +149,11 @@ and the checkout show:
 | `shipping_address` | Physical goods, not picked up, address incomplete (name, line1, postal code, city, country) | `ADDRESS_REQUIRED` |
 | `fulfillment_date` | The chosen rate has a `schedule` and the day (or window) is missing or no longer offered | `FULFILLMENT_DATE_REQUIRED` / `FULFILLMENT_DATE_UNAVAILABLE` |
 
-A billing address is never required by the engine; `<Checkout>` asks for it
-when it is needed (see [react](react.md)).
+A billing address is needed only for an invoice: `missing` does not know the
+payment method yet, so `checkout` refuses an invoice without a complete one
+with `ADDRESS_REQUIRED` (0.11). The shipping address counts when no billing
+address is given. `<Checkout>` asks for it when it is needed (see
+[react](react.md)).
 
 ### Shipping options
 
@@ -221,7 +224,8 @@ and `order.rounding` hold the difference; the VAT lines are not changed.
 One code per cart. `applyDiscountCode(token, code)` stores it if it can be
 used now and applies to the cart:
 
-- `DISCOUNT_INVALID` – unknown, inactive, not started, ended or used up.
+- `DISCOUNT_INVALID` – unknown, inactive, not started, ended or used up (in
+  total, or by this customer: `usageLimitPerCustomer`).
 - `DISCOUNT_NOT_APPLICABLE` – valid, but the cart does not qualify: below
   `minSubtotal`, no eligible product, or free shipping without physical
   goods.
@@ -267,22 +271,26 @@ checkout({
   urls, // required for 'online'
   customerExternalId, // overrides the cart's
   savePaymentMethod, // signed-in customers, see below
+  expectedTotal, // the total the customer saw (0.11)
 }): Promise<{ type: 'redirect'; url; order } | { type: 'placed'; order }>
 ```
 
 Checkout validates the cart (`NOT_FOR_SALE`, the errors of
-[missing](#what-is-missing), then the discount code), then, in one
-transaction:
+[missing](#what-is-missing), then the discount code), compares the total
+before gift cards with `expectedTotal` (`AMOUNT_CHANGED` when it differs, e.g.
+a new price since the cart was shown; without it nothing is compared), checks
+the payment method against the amount left after gift cards
+(`PAYMENT_METHOD_UNAVAILABLE`, for an invoice `ADDRESS_REQUIRED`), then, in
+one transaction:
 
 1. closes the cart (`converted`) – a second checkout of the same cart fails
    with `CART_CLOSED`, a change in another tab since the summary with `BUSY`;
 2. reserves the stock of every line (`OUT_OF_STOCK`);
 3. counts the discount code's usage (`DISCOUNT_INVALID` when it was used up
    meanwhile);
-4. takes the gift card balances (`GIFT_CARD_INVALID`);
-5. checks the payment method against the amount that is left
-   (`PAYMENT_METHOD_UNAVAILABLE`);
-6. creates the order with its number (`DUPLICATE` if the number exists).
+4. takes the gift card balances (`GIFT_CARD_INVALID`; `BUSY` when a balance
+   changed since the payment method was checked);
+5. creates the order with its number (`DUPLICATE` if the number exists).
 
 Any error rolls back everything; the cart stays open.
 
@@ -302,7 +310,9 @@ for `amountDue` and checkout returns `{ type: 'redirect', url, order }`.
   marks the order paid → `confirmed`, `order.placed` and `order.paid` fire.
 - Payment canceled or failed: the order stays `pending`. `payOrder({
   orderId, urls })` creates a new page (each attempt has its own provider
-  reference) and gives it the full time again.
+  reference) and gives it the full time again. The previous page is taken
+  offline when the provider can (`cancelHostedPayment`, 0.11), and pages
+  expire with the order.
 - Not paid in time: `runDue()` expires it, gives back stock, discount usage
   and gift card amounts, and reopens the cart.
 - If the payment page cannot be created, the order is released at once
@@ -321,10 +331,13 @@ invoice with QR-bill). Checkout returns `{ type: 'placed', order }`.
 
 The customer pays by bank transfer; `markPaid()` or
 `reconcileBankPayments()` books it – see [orders](orders.md#invoice-orders).
-An invoice order can also be paid online later (`payOrder`).
+An invoice order can also be paid online later (`payOrder`), reminder fees
+included.
 
-`invoice.allow` decides who may buy on invoice; it is asked again inside
-the checkout with the amount due after gift cards.
+`invoice.allow` decides who may buy on invoice; it is asked again at checkout
+with the amount due after gift cards. The invoice needs a complete billing
+address (name, street, postal code, city; the shipping address of a delivery
+counts), also for pickup – else `ADDRESS_REQUIRED` (0.11).
 
 ### Fully covered by gift cards
 
@@ -358,7 +371,8 @@ storefront (`gift-card` route, see [http](http.md#rate-limits)).
 
 `fulfillmentStatus` is `unfulfilled` with physical goods, else
 `not_required`. For pickup the order has no shipping address; a billing
-address with a name only falls back to the shipping address of a delivery.
+address with a name only falls back to the shipping address of a delivery –
+enough for an online payment, not for an invoice.
 Every field: [orders](orders.md#order-fields).
 
 ## Pickup and delivery day
@@ -440,7 +454,8 @@ const quote = await shop.quoteOrder({
 `OrderInput`: `customerExternalId` (`null` for a guest), `email`, `items`,
 `shippingRateId?`, `fulfillmentDate?`, `fulfillmentWindow?` (a single
 window is chosen for you), `shippingAddress?` (not needed for pickup),
-`billingAddress?`, `note?`, `discountCode?`, `locale?`.
+`billingAddress?` (complete for `placeOrder` on invoice), `note?`,
+`discountCode?`, `locale?`.
 
 Errors: `CART_EMPTY`, `INVALID_QUANTITY`, `VARIANT_NOT_FOUND` (unknown SKU),
 `NOT_FOR_SALE`, `OUT_OF_STOCK`, `INVALID_INPUT` (email, date),
@@ -499,7 +514,7 @@ customer MCP server and your own code.
 Checks, in this order: a provider with `chargeToken` and `online` configured
 (`PAYMENT_METHOD_UNAVAILABLE`), the order belongs to the customer
 (`ORDER_NOT_FOUND`), it is unpaid, `pending` or `confirmed` with an amount
-due (`INVALID_STATE`), `expectedAmount` equals `amountDue`
+due (`INVALID_STATE`), `expectedAmount` equals `amountDue + reminderFee`
 (`AMOUNT_CHANGED`), an active saved method (`PAYMENT_METHOD_NOT_FOUND`), no
 other charge of the order in flight (`INVALID_STATE`). Result:
 
@@ -519,9 +534,10 @@ The saved payment method pays only the amount the customer confirmed.
 `expectedAmount` is the amount to charge – the total minus gift cards.
 `placeOrder` checks it before an order exists (nothing reserved, no number
 used); with gift cards it checks after placing and cancels the order if the
-amount due differs. `payOrderWithSavedMethod` checks it against `amountDue`
-before charging. In all cases `AMOUNT_CHANGED` (HTTP 409): quote again and
-ask the customer.
+amount due differs. `payOrderWithSavedMethod` checks it against `amountDue +
+reminderFee` before charging. `checkout` compares `expectedTotal`, the total
+before gift cards, before anything is reserved (0.11). In all cases
+`AMOUNT_CHANGED` (HTTP 409): show the new amount and ask the customer.
 
 ### Uncertain charges
 

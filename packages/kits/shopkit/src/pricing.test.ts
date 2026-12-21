@@ -36,6 +36,7 @@ function discount(overrides: Partial<Discount> = {}): Discount {
     startsAt: null,
     endsAt: null,
     usageLimit: null,
+    usageLimitPerCustomer: null,
     usageCount: 0,
     active: true,
     createdAt: new Date(),
