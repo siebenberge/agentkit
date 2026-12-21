@@ -178,8 +178,10 @@ for (const days of [1, 3, 5]) {
 expect((await ctx.subscriptions.getEntitlements('team_1')).planId).toBe('free'); // unpaid
 ```
 
-Provider outages: push `{ status: 'error', error: 'HTTP 503' }` – no
-attempt is counted, the next try is an hour later. Concurrency: run
+Provider outages: push `{ status: 'error', error: 'HTTP 429', notCharged: true }`
+– no attempt is counted, the next try is an hour later. Without
+`notCharged` (`'HTTP 503'`, a timeout) the charge may have gone through: the
+next try waits 6 hours for its webhook. Concurrency: run
 `Promise.all([runDue(), runDue()])` and assert one charge.
 
 ### Invoice subscriptions
