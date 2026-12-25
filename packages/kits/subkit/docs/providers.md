@@ -153,7 +153,7 @@ const provider = zahlsProvider({
 | `paymentMethods` | `string[]` | all of the instance | Payment methods on the hosted page (zahls `pm` ids, e.g. `['twint']`) |
 | `language` | `string` | zahls default | Language of the hosted page: `de`, `en`, `fr`, `it` |
 | `baseUrl` | `string` | `https://api.zahls.ch/v1.0` | API base URL |
-| `timeoutMs` | `number` | `30000` | Requests are given up after this time (0.11); a charge or refund without an answer counts as "may have gone through" |
+| `timeoutMs` | `number` | `30000` | Requests are given up after this time (0.11); a charge or refund without a readable answer counts as "may have gone through" |
 | `fetch` | `typeof fetch` | global `fetch` | Custom fetch (tests, proxies) |
 
 ### What it does

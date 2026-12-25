@@ -42,6 +42,9 @@ export const de = {
     OUT_OF_STOCK: 'Nicht genügend an Lager.',
     PROVIDER_UNAVAILABLE:
       'Der Zahlungsanbieter ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten erneut.',
+    // set by the order page, not by the API
+    REFUND_UNKNOWN:
+      'Unklar, ob die Rückerstattung ausgeführt wurde. Prüfe sie beim Zahlungsanbieter und erstatte nicht nochmals.',
     NO_PAYMENT_SLIP:
       'Für den Bankimport braucht der Backoffice-Handler einen Einzahlungsschein (receipts.paymentSlip).',
     INVALID_CAMT: 'Das ist keine gültige camt.053- oder camt.054-Datei.',

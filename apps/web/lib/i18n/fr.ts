@@ -579,7 +579,7 @@ export const fr: Dict = {
       PROVIDER_UNAVAILABLE: {
         cause:
           'Le prestataire de paiement était injoignable ou a répondu par une erreur (il ne s’agit pas d’une carte refusée).',
-        fix: 'Réessayez plus tard. Vérifiez l’état du prestataire et la clé d’API (zahls.ch : instance et clé).',
+        fix: 'Réessayez plus tard. Vérifiez l’état du prestataire et la clé d’API (zahls.ch : instance et clé). Après un remboursement, vérifiez d’abord auprès du prestataire : il a peut-être été effectué.',
       },
       'subkit.CUSTOMER_NOT_FOUND': {
         cause:

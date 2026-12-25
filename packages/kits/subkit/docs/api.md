@@ -541,8 +541,8 @@ not touched: cancel it separately (`cancel()`).
 
 When the provider refuses, the record is taken back and
 `PROVIDER_UNAVAILABLE` is thrown – nothing was paid back. When the refund
-may have gone through (timeout, 5xx – the provider's error says
-`outcomeUnknown`), it stays recorded without a `providerRefundId` and
+may have gone through (timeout, 5xx, a success that cannot be read – the
+provider's error says `outcomeUnknown`), it stays recorded without a `providerRefundId` and
 `PROVIDER_UNAVAILABLE` is thrown: check in the provider's dashboard and pay
 it back by hand if it did not go through – never refund it again.
 

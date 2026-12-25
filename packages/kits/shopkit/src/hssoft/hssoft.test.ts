@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import type { StorageAdapter } from '../adapter';
 import { memoryAdapter } from '../adapters/memory';
 import { createShop } from '../engine';
 import { createShopAdminHandler } from '../http/admin';
@@ -9,6 +10,7 @@ import {
   type HsSoftArticle,
   HsSoftError,
   type HsSoftOrderOptions,
+  type HsSoftOrderSync,
   type HsSoftProductOptions,
   type HsSoftSync,
   createHsSoftSync,
@@ -261,6 +263,7 @@ function setup(
   config: {
     products?: HsSoftProductOptions;
     orders?: HsSoftOrderOptions;
+    database?: StorageAdapter;
   } = {},
 ) {
   const clock = { now: new Date('2026-10-15T08:00:00.000Z') };
@@ -271,7 +274,7 @@ function setup(
   let sync: HsSoftSync | null = null;
 
   const shop = createShop({
-    database: memoryAdapter(),
+    database: config.database ?? memoryAdapter(),
     tax: { inclusive: true, defaultRateBps: 260 },
     shipping: {
       rates: [
@@ -1005,6 +1008,49 @@ describe('orders → WaWiAssist', () => {
       state: 'uncertain',
     });
     expect(hs.orders).toHaveLength(0);
+  });
+
+  it('does not send an order again when storing the result fails', async () => {
+    const database = memoryAdapter();
+    let failures = 0;
+    const breakOn = (store: StorageAdapter): StorageAdapter => ({
+      ...store,
+      update: (model, where, data) => {
+        const { metadata } = data as {
+          metadata?: { hssoft?: HsSoftOrderSync };
+        };
+
+        if (metadata?.hssoft?.state === 'synced' && failures > 0) {
+          failures--;
+          return Promise.reject(new Error('connection reset'));
+        }
+
+        return store.update(model, where, data);
+      },
+      transaction: (run) => database.transaction!((tx) => run(breakOn(tx))),
+    });
+    const context = await withCatalog({ database: breakOn(database) });
+
+    // a short interruption: stored at the next try
+    failures = 1;
+    expect(
+      hsSoftOrderSync(await context.placeOrder([{ sku: 'A1', quantity: 1 }])),
+    ).toMatchObject({ state: 'synced' });
+
+    // a longer one: unclear for the shop, but never sent twice
+    failures = 100;
+    await context.placeOrder([{ sku: 'A1', quantity: 1 }]);
+    failures = 0;
+    context.clock.now = new Date('2026-10-15T08:11:00.000Z');
+
+    expect(await context.sync.syncOrders()).toMatchObject({
+      synced: 0,
+      uncertain: 1,
+    });
+    expect(context.failures.map((failure) => failure.state)).toEqual([
+      'uncertain',
+    ]);
+    expect(context.hs.orders).toHaveLength(2);
   });
 
   it('turns a send that never finished into uncertain', async () => {

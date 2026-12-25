@@ -817,6 +817,172 @@ describe('card subscriptions', () => {
     expect((await ctx.subs.getEntitlements('acc_1')).planId).toBe('pro');
   });
 
+  it('charges an upgrade once when the second click claims after the first is done', async () => {
+    const numbers: (() => void)[] = [];
+    let hold = false;
+    let count = 0;
+
+    ctx = setup({
+      invoices: {
+        generateNumber: async () => {
+          if (hold) await new Promise<void>((resolve) => numbers.push(resolve));
+
+          return `INV-${++count}`;
+        },
+      },
+    });
+    await subscribeWithCard(ctx);
+    ctx.advance(10);
+
+    // the second change reads the subscription while the first is charged
+    const change = () =>
+      ctx.subs.changePlan({
+        externalId: 'acc_1',
+        planId: 'pro',
+        interval: 'month',
+      });
+    const charge = ctx.provider.chargeToken.bind(ctx.provider);
+    let second: Promise<unknown> = Promise.resolve();
+
+    ctx.provider.chargeToken = async (params) => {
+      if (!hold) {
+        hold = true;
+        second = change();
+        second.catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+
+      return charge(params);
+    };
+
+    await change();
+    expect(numbers).toHaveLength(1);
+    numbers[0]!();
+
+    await expect(second).rejects.toMatchObject({ code: 'BUSY' });
+    expect(ctx.charges).toHaveLength(1);
+  });
+
+  it('rejects a second upgrade when the webhook was faster than the answer', async () => {
+    await subscribeWithCard(ctx);
+    ctx.advance(10);
+
+    const change = () =>
+      ctx.subs.changePlan({
+        externalId: 'acc_1',
+        planId: 'pro',
+        interval: 'month',
+      });
+    const charge = ctx.provider.chargeToken.bind(ctx.provider);
+
+    ctx.provider.chargeToken = async (params) => {
+      const result = await charge(params);
+
+      if (ctx.charges.length === 1) {
+        await ctx.webhook([
+          {
+            type: 'payment.succeeded',
+            referenceId: params.referenceId,
+            transactionId: 'tx_1',
+            amount: params.amount,
+            currency: params.currency,
+          },
+        ]);
+        await expect(change()).rejects.toMatchObject({ code: 'BUSY' });
+      }
+
+      return result;
+    };
+
+    await expect(change()).resolves.toMatchObject({ type: 'changed' });
+    expect(ctx.charges).toHaveLength(1);
+    expect((await ctx.subs.getEntitlements('acc_1')).planId).toBe('pro');
+
+    // applied: the next change is free to go
+    ctx.advance(1);
+    await expect(
+      ctx.subs.changePlan({
+        externalId: 'acc_1',
+        planId: 'pro',
+        interval: 'month',
+        quantity: 2,
+      }),
+    ).resolves.toMatchObject({ type: 'changed' });
+  });
+
+  it('applies an upgrade whose answer got lost after the webhook booked it', async () => {
+    await subscribeWithCard(ctx);
+    ctx.advance(10);
+
+    ctx.provider.chargeToken = async (params) => {
+      await ctx.webhook([
+        {
+          type: 'payment.succeeded',
+          referenceId: params.referenceId,
+          transactionId: 'tx_up',
+          amount: params.amount,
+          currency: params.currency,
+        },
+      ]);
+      throw new Error('timeout');
+    };
+    ctx.events.length = 0;
+
+    await expect(
+      ctx.subs.changePlan({
+        externalId: 'acc_1',
+        planId: 'pro',
+        interval: 'month',
+      }),
+    ).resolves.toMatchObject({
+      type: 'changed',
+      invoice: { status: 'paid', providerTransactionId: 'tx_up' },
+    });
+    expect((await ctx.subs.getEntitlements('acc_1')).planId).toBe('pro');
+    expect(ctx.events.map((event) => event.type)).toEqual([
+      'invoice.paid',
+      'subscription.updated',
+    ]);
+  });
+
+  it('does not charge a new card while the old one is being charged', async () => {
+    await subscribeWithCard(ctx);
+    const paid = ctx.charges.length;
+
+    ctx.advance(29);
+
+    let release: () => void = () => undefined;
+    const charge = ctx.provider.chargeToken.bind(ctx.provider);
+    ctx.provider.chargeToken = (params) =>
+      new Promise((resolve) => {
+        release = () => resolve(charge(params));
+      });
+
+    const renewal = ctx.subs.runDue();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    ctx.provider.chargeToken = charge;
+
+    await ctx.subs.updatePaymentMethod({ externalId: 'acc_1', urls });
+    await ctx.webhook([
+      {
+        type: 'payment_method.saved',
+        referenceId: ctx.hosted.at(-1)!.referenceId,
+        token: 'tok_2',
+        details: { brand: 'visa', last4: '1111', expiry: '12/31' },
+      },
+    ]);
+    await ctx.subs.runDue();
+    release();
+    await renewal;
+
+    expect(ctx.charges.slice(paid).map((each) => each.token)).toEqual([
+      'tok_1',
+    ]);
+    expect(ctx.events.map((event) => event.type)).not.toContain(
+      'payment.unexpected',
+    );
+  });
+
   it('keeps the payment method of the live subscription when a second checkout saves a card', async () => {
     await ctx.subs.upsertCustomer({
       externalId: 'acc_1',

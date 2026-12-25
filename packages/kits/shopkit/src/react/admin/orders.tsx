@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import { interpolate } from '../../i18n';
 import type { Address } from '../../types';
+import { ShopApiError } from '../client';
 import { HsSoftOrderHint, HsSoftOrderPanel } from './hssoft';
 import { useShopAdmin } from './provider';
 import { SwissPostOrderPanel } from './swisspost';
@@ -464,6 +465,25 @@ export function AdminOrderDetail(props: AdminOrderDetailProps) {
     order.refundedTotal;
   const format = (amount: number) => money(amount, order.currency);
 
+  /**
+   * A refund without a clear answer of the provider stays recorded: shows it,
+   * so nobody refunds the same money again. Returns the error to display.
+   */
+  const afterFailedRefund = async (error: unknown) => {
+    const refused = error instanceof ShopApiError && error.status < 500;
+    const stored = await client.order(order.id).catch(() => null);
+
+    if (stored && stored.refundedTotal !== order.refundedTotal) {
+      setData(stored);
+      setOpen(null);
+      setReason('');
+      setRefundAmount('');
+      props.onChange?.();
+    } else if (stored) return error;
+
+    return refused ? error : new ShopApiError('REFUND_UNKNOWN', 503);
+  };
+
   const submit = async (action: Action) => {
     const result = await run<AdminOrder>(
       async () => {
@@ -490,13 +510,18 @@ export function AdminOrderDetail(props: AdminOrderDetailProps) {
             return client.cancel(order.id, { reason: reason.trim() || null });
           case 'refund': {
             const amount = parseMoney(refundAmount);
-            const { order: next } = await client.refund(order.id, {
-              ...(amount === null ? {} : { amount }),
-              reason: reason.trim() || null,
-              restock,
-            });
 
-            return next;
+            try {
+              const { order: next } = await client.refund(order.id, {
+                ...(amount === null ? {} : { amount }),
+                reason: reason.trim() || null,
+                restock,
+              });
+
+              return next;
+            } catch (error) {
+              throw await afterFailedRefund(error);
+            }
           }
         }
       },

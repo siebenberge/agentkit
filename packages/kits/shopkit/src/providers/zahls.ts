@@ -124,14 +124,22 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
     });
 
     let data: ZahlsResponse<T>;
+    let readable = true;
 
     try {
       data = (await response.json()) as ZahlsResponse<T>;
     } catch {
+      // cut off, timed out while reading or not JSON
+      readable = false;
       data = { status: 'error', message: `HTTP ${response.status}` };
     }
 
-    return { ok: response.ok && data.status === 'success', response, data };
+    return {
+      ok: response.ok && data.status === 'success',
+      readable,
+      response,
+      data,
+    };
   }
 
   /**
@@ -334,15 +342,19 @@ export function zahlsProvider(options: ZahlsProviderOptions): PaymentProvider {
         );
       }
 
-      const { ok, response, data } = result;
+      const { ok, readable, response, data } = result;
 
       if (!ok) {
         throw Object.assign(
           new Error(
             `zahls: refund of transaction ${params.transactionId} failed (HTTP ${response.status}${data.message ? `, ${data.message}` : ''})`,
           ),
-          // an answer of 4xx is a refusal; 5xx may come after the refund
-          { outcomeUnknown: response.status >= 500 },
+          // an answer of 4xx is a refusal; 5xx may come after the refund, and
+          // so may a success whose body cannot be read
+          {
+            outcomeUnknown:
+              response.status >= 500 || (response.ok && !readable),
+          },
         );
       }
 

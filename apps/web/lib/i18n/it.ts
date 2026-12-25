@@ -566,7 +566,7 @@ export const it: Dict = {
       PROVIDER_UNAVAILABLE: {
         cause:
           'Il fornitore di pagamento non era raggiungibile o ha risposto con un errore (non si tratta di una carta rifiutata).',
-        fix: 'Riprova più tardi. Controlla lo stato del fornitore e la chiave API (zahls.ch: istanza e chiave).',
+        fix: 'Riprova più tardi. Controlla lo stato del fornitore e la chiave API (zahls.ch: istanza e chiave). Dopo un rimborso controlla prima presso il fornitore: potrebbe essere stato eseguito.',
       },
       'subkit.CUSTOMER_NOT_FOUND': {
         cause:
