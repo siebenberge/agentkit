@@ -180,7 +180,7 @@ Actions – a button shows only when the order allows it:
 | Ready for pickup | Pickup, confirmed, unfulfilled | – (one click; the customer gets the ready email) |
 | Delivered / Picked up | Confirmed and shipped; a pickup also straight from unfulfilled | – (one click) |
 | Cancel order | Pending or confirmed, not shipped | Reason (optional). A paid order shows a hint: refund the money afterwards. |
-| Refund | Paid or partially refunded | Amount in CHF (empty = everything not refunded yet), reason, «Put the goods back in stock» (only while the order still holds its stock) |
+| Refund | Paid or partially refunded | Amount in CHF (empty = everything not refunded yet), reason, «Put the goods back in stock» (only while the order still holds its stock). When it is unclear whether the refund went through, it stays recorded, the form closes and a message asks to check with the provider. |
 
 With `hssoft` the detail has the [WaWiAssist part](#hs-soft-parts), with
 `swisspost` the [label part](#swiss-post-label-part).

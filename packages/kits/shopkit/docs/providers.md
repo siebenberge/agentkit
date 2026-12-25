@@ -133,7 +133,7 @@ then stays recorded, so trying again cannot pay it back twice.
 | `paymentMethods` | `string[]` | all of the instance | zahls `pm` ids offered on the page (`['twint']`; the ids as zahls.ch lists them) |
 | `language` | `string` | zahls default | Page language: `de`, `en`, `fr`, `it` |
 | `baseUrl` | `string` | `https://api.zahls.ch/v1.0` | API base |
-| `timeoutMs` | `number` | `30000` | Requests are given up after this time (0.11); a charge or refund without an answer counts as "may have gone through" |
+| `timeoutMs` | `number` | `30000` | Requests are given up after this time (0.11); a charge or refund without a readable answer counts as "may have gone through" |
 | `fetch` | `typeof fetch` | global `fetch` | For tests and proxies |
 
 It implements `createHostedPayment`, `cancelHostedPayment`, `parseWebhook`, `chargeToken`,
@@ -204,8 +204,8 @@ references (shop references start with `so_`) without an API call.
 stores the id zahls returns as `providerRefundId` (`method: 'provider'`).
 When zahls refuses (e.g. more than is left of the transaction) or cannot be
 reached, the refund is taken back and `refundOrder` throws
-`PROVIDER_UNAVAILABLE` – nothing is recorded. After a timeout or a 5xx
-answer the refund may have gone through: it stays recorded without a
+`PROVIDER_UNAVAILABLE` – nothing is recorded. After a timeout, a 5xx
+answer or a success that cannot be read the refund may have gone through: it stays recorded without a
 `providerRefundId` and `refundOrder` throws `PROVIDER_UNAVAILABLE` – check
 the transaction in the zahls dashboard instead of refunding again. The API key needs the right to
 refund. Orders paid otherwise (bank transfer, `markPaid`) are recorded as

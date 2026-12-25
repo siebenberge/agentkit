@@ -356,6 +356,8 @@ const DAY = 24 * 60 * MINUTE;
 /** Fewer missing articles are always deactivated (unless none is listed). */
 const MANY_MISSING = 10;
 const STALE_SENDING = 10 * MINUTE;
+/** Tries to store that an order arrived in WaWiAssist. */
+const STORE_ATTEMPTS = 3;
 const DEFAULT_VAT: Record<number, HsSoftVatRate> = {
   810: 'NORMAL',
   260: 'REDUCED',
@@ -1577,8 +1579,10 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
       return hsSoftOrderSync(current!) ?? sending;
     }
 
+    let created: Awaited<ReturnType<typeof client.createOrder>>;
+
     try {
-      const created =
+      created =
         payload.customerId !== null
           ? await client.createOrder({
               ...payload.body,
@@ -1588,27 +1592,6 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
               ...payload.body,
               customer: payload.customer,
             });
-      const sync = nextSync(sending, {
-        state: 'synced',
-        orderId: created.id,
-        orderNumber: created.orderNumber,
-        warnings: created.warnings,
-        error: null,
-        nextAttemptAt: null,
-        syncedAt: now().toISOString(),
-      });
-
-      await write(order.id, sync);
-      logger.info(
-        {
-          orderId: order.id,
-          number: order.number,
-          hsSoftOrderNumber: created.orderNumber,
-        },
-        'hssoft: order sent',
-      );
-
-      return sync;
     } catch (error) {
       const uncertain = isHsSoftError(error) && error.details.uncertain;
       const transient =
@@ -1641,6 +1624,43 @@ export function createHsSoftSync(options: HsSoftSyncOptions) {
 
       return sync;
     }
+
+    // WaWiAssist has the order: whatever fails from here on, it must not be
+    // sent again
+    const sync = nextSync(sending, {
+      state: 'synced',
+      orderId: created.id,
+      orderNumber: created.orderNumber,
+      warnings: created.warnings,
+      error: null,
+      nextAttemptAt: null,
+      syncedAt: now().toISOString(),
+    });
+    const sent = {
+      orderId: order.id,
+      number: order.number,
+      hsSoftOrderNumber: created.orderNumber,
+    };
+
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await write(order.id, sync);
+        break;
+      } catch (error) {
+        if (attempt < STORE_ATTEMPTS) continue;
+
+        // stays `sending` and turns `uncertain` later (`isStale`)
+        logger.error(
+          { ...sent, error },
+          'hssoft: order sent, but the result could not be stored',
+        );
+        return sending;
+      }
+    }
+
+    logger.info(sent, 'hssoft: order sent');
+
+    return sync;
   }
 
   /** Deletes the WaWiAssist order of a canceled order. */

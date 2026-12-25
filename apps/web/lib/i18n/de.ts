@@ -570,7 +570,7 @@ export const de: Dict = {
       PROVIDER_UNAVAILABLE: {
         cause:
           'Der Zahlungsanbieter war nicht erreichbar oder hat mit einem Fehler geantwortet (keine abgelehnte Karte).',
-        fix: 'Später nochmals versuchen. Status des Anbieters und API-Key prüfen (zahls.ch: Instanz und Key).',
+        fix: 'Später nochmals versuchen. Status des Anbieters und API-Key prüfen (zahls.ch: Instanz und Key). Nach einer Rückerstattung zuerst beim Anbieter nachsehen: Sie kann ausgeführt sein.',
       },
       'subkit.CUSTOMER_NOT_FOUND': {
         cause:

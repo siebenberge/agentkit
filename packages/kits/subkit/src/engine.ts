@@ -899,7 +899,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
    * that was read, so a compare-and-set on `updatedAt` (renewal, plan change)
    * always notices the write – even within the same millisecond.
    */
-  function nextUpdatedAt(subscription: Subscription) {
+  function nextUpdatedAt(subscription: Pick<Subscription, 'updatedAt'>) {
     const date = now();
 
     return date.getTime() > subscription.updatedAt.getTime()
@@ -2314,7 +2314,6 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       lines,
       periodStart,
       periodEnd,
-      billingKey: `${subscription.id}:update:${date.toISOString()}`,
     };
 
     // claim the subscription before any money moves, in one transaction with
@@ -2323,6 +2322,9 @@ export function createSubscriptions(options: SubscriptionsOptions) {
     // compare-and-set or finds the charge in progress – instead of being
     // charged / invoiced a second time
     const claimedAt = nextUpdatedAt(subscription);
+    // names the claim its invoice belongs to
+    const updateKey = (version: Date) =>
+      `${subscription.id}:update:${version.toISOString()}`;
 
     const reserved = charge ? await reserveInvoice() : undefined;
 
@@ -2357,7 +2359,17 @@ export function createSubscriptions(options: SubscriptionsOptions) {
         limit: 1,
       });
 
-      if (inProgress) {
+      // the version that was read is the claim of another plan change: its
+      // webhook may have marked the invoice paid before the plan changed
+      const claimInvoice = await tx.findOne('invoice', [
+        { field: 'billingKey', value: updateKey(subscription.updatedAt) },
+      ]);
+      const notApplied =
+        claimInvoice?.status === 'paid' &&
+        // after a crash the change must not be blocked forever
+        addHours(claimInvoice.createdAt, CHARGE_LEASE_HOURS) > now();
+
+      if (inProgress || notApplied) {
         throw new SubscriptionError(
           'BUSY',
           'The payment of a plan change is still being processed',
@@ -2368,7 +2380,7 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
       const invoice = await createInvoice(
         tx,
-        { ...invoiceParams, schedule: false },
+        { ...invoiceParams, billingKey: updateKey(claimedAt), schedule: false },
         reserved,
       );
 
@@ -2388,7 +2400,11 @@ export function createSubscriptions(options: SubscriptionsOptions) {
           { field: 'id', value: subscription.id },
           { field: 'updatedAt', value: claimedAt },
         ],
-        changePatch,
+        // later than the claim: a change that read the claimed version loses
+        {
+          ...changePatch,
+          updatedAt: nextUpdatedAt({ updatedAt: claimedAt }),
+        },
       );
 
       if (!updated) {
@@ -2415,7 +2431,11 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       const { updated, invoice } = await withTransaction(async (tx) => {
         const invoice = await createInvoice(
           tx,
-          { ...invoiceParams, schedule: true },
+          {
+            ...invoiceParams,
+            billingKey: updateKey(claimedAt),
+            schedule: true,
+          },
           invoiceReserved,
         );
         const updated = await applyChange(tx);
@@ -2431,21 +2451,45 @@ export function createSubscriptions(options: SubscriptionsOptions) {
       return { type: 'changed', subscription: updated, invoice };
     }
 
-    const invoice = upgradeInvoice;
-    const result = await safeCharge(paymentMethod, invoice, 1);
+    let invoice = upgradeInvoice;
+    let result = await safeCharge(paymentMethod, invoice, 1);
 
     if (result.status === 'failed' || result.status === 'error') {
-      await db.update('invoice', [{ field: 'id', value: invoice.id }], {
-        status: 'void',
-        nextAttemptAt: null,
-        lastError: result.error,
-        updatedAt: now(),
-      });
-
-      throw new SubscriptionError(
-        result.status === 'error' ? 'PROVIDER_UNAVAILABLE' : 'PAYMENT_FAILED',
-        result.error,
+      // only while it is unpaid: the answer may be lost although the charge
+      // went through and its webhook has marked the invoice paid
+      const voided = await db.update(
+        'invoice',
+        [
+          { field: 'id', value: invoice.id },
+          { field: 'status', value: 'open' },
+        ],
+        {
+          status: 'void',
+          nextAttemptAt: null,
+          lastError: result.error,
+          updatedAt: now(),
+        },
       );
+      const paid = voided
+        ? null
+        : await db.findOne('invoice', [
+            { field: 'id', value: invoice.id },
+            { field: 'status', value: 'paid' },
+          ]);
+
+      if (!paid?.providerTransactionId) {
+        throw new SubscriptionError(
+          result.status === 'error' ? 'PROVIDER_UNAVAILABLE' : 'PAYMENT_FAILED',
+          result.error,
+        );
+      }
+
+      // paid: the customer gets the plan
+      invoice = paid;
+      result = {
+        status: 'succeeded',
+        transactionId: paid.providerTransactionId,
+      };
     }
 
     let updated: Subscription;
@@ -4032,11 +4076,21 @@ export function createSubscriptions(options: SubscriptionsOptions) {
 
           for (const invoice of outstanding) {
             if (invoice.id === checkout.invoiceId) continue;
+            // the old card is being charged right now
+            if (isBeingCharged(invoice)) continue;
 
-            await db.update('invoice', [{ field: 'id', value: invoice.id }], {
-              nextAttemptAt: now(),
-              updatedAt: now(),
-            });
+            // only the version that was read: a charge that claimed the
+            // invoice since keeps its lease
+            await db.update(
+              'invoice',
+              [
+                { field: 'id', value: invoice.id },
+                { field: 'status', value: 'open' },
+                { field: 'attemptCount', value: invoice.attemptCount },
+                { field: 'nextAttemptAt', value: invoice.nextAttemptAt },
+              ],
+              { nextAttemptAt: now(), updatedAt: now() },
+            );
           }
         }
       }

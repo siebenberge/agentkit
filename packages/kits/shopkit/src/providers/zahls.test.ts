@@ -377,6 +377,37 @@ describe('zahlsProvider (shop)', () => {
     ).rejects.toMatchObject({ outcomeUnknown: true });
   });
 
+  it('reports a refund with an unreadable success as unclear', async () => {
+    const refund = (response: Response) =>
+      zahlsProvider({
+        instance: 'acme',
+        apiKey: 'k',
+        fetch: () => Promise.resolve(response),
+      }).refund!({
+        transactionId: '77',
+        amount: 1_500,
+        currency: 'CHF',
+        reason: null,
+      });
+
+    // zahls may have paid it back
+    await expect(
+      refund(new Response('<html>', { status: 200 })),
+    ).rejects.toMatchObject({ outcomeUnknown: true });
+
+    // clear refusals
+    await expect(
+      refund(new Response('<html>', { status: 404 })),
+    ).rejects.toMatchObject({ outcomeUnknown: false });
+    await expect(
+      refund(
+        new Response(JSON.stringify({ status: 'error', message: 'too much' }), {
+          status: 200,
+        }),
+      ),
+    ).rejects.toMatchObject({ outcomeUnknown: false });
+  });
+
   it('rejects bodies that are no notification', async () => {
     const { fetch, calls } = fakeFetch({});
     const provider = zahlsProvider({ instance: 'acme', apiKey: 'k', fetch });

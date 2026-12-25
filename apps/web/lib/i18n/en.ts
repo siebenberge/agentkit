@@ -563,7 +563,7 @@ export const en: Dict = {
       PROVIDER_UNAVAILABLE: {
         cause:
           'The payment provider could not be reached or answered with an error (this is not a declined card).',
-        fix: 'Try again later. Check the provider’s status and the API key (zahls.ch: instance and key).',
+        fix: 'Try again later. Check the provider’s status and the API key (zahls.ch: instance and key). After a refund, check with the provider first: it may have gone through.',
       },
       'subkit.CUSTOMER_NOT_FOUND': {
         cause:

@@ -15,6 +15,7 @@ import { formatGiftCardCode } from '../../codes';
 import { type Shop, createShop } from '../../engine';
 import type { HsSoftSync } from '../../hssoft';
 import { createShopAdminHandler } from '../../http/admin';
+import type { PaymentProvider } from '../../provider';
 import { swissQrBill } from '../../receipt/swiss-qr-bill';
 import {
   type SwissPost,
@@ -55,11 +56,13 @@ async function setup(
     swisspost?: (shop: Shop) => SwissPost;
     /** `<ShopAdminProvider swisspost={{ services }}>`. */
     swisspostServices?: SwissPostServiceId[];
+    provider?: PaymentProvider;
   } = {},
 ) {
   const database = memoryAdapter();
   const shop = createShop({
     database,
+    provider: options.provider,
     // Thursday 10:00 in Zurich
     now: () => new Date('2026-10-15T08:00:00Z'),
     shipping: {
@@ -245,6 +248,68 @@ describe('back office components', () => {
     expect(
       await screen.findByRole('button', { name: order.number }),
     ).toBeTruthy();
+  });
+
+  it('does not offer a refund again when its outcome is unknown', async () => {
+    const refunds: number[] = [];
+    const { database, placeOrder, ui } = await setup({
+      provider: {
+        id: 'fake',
+        createHostedPayment: () =>
+          Promise.resolve({ url: 'https://pay', reference: 'gw_1' }),
+        parseWebhook: () => Promise.resolve([]),
+        // paid back, but the answer never arrives – then a clear refusal
+        refund: ({ amount }) => {
+          refunds.push(amount);
+
+          return Promise.reject(
+            Object.assign(new Error('timeout'), {
+              outcomeUnknown: refunds.length === 1,
+            }),
+          );
+        },
+      },
+    });
+    const order = await placeOrder();
+
+    await database.update('order', [{ field: 'id', value: order.id }], {
+      paymentStatus: 'paid',
+      paidVia: 'provider',
+      providerTransactionId: 'tx_1',
+    });
+    ui(<ShopAdmin />);
+    fireEvent.click(await screen.findByRole('button', { name: order.number }));
+
+    const refund = async () => {
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Rückerstatten' }),
+      );
+      fireEvent.change(screen.getByLabelText(/Betrag/), {
+        target: { value: '20' },
+      });
+      fireEvent.click(
+        within(document.querySelector('form.sk-form')!).getByRole('button', {
+          name: 'Rückerstatten',
+        }),
+      );
+    };
+
+    await refund();
+    expect(
+      await screen.findByText(/Unklar, ob die Rückerstattung/),
+    ).toBeTruthy();
+    // the form is closed and the recorded refund counts
+    expect(document.querySelector('form.sk-form')).toBeNull();
+    expect((await database.findOne('order', []))?.refundedTotal).toBe(2_000);
+
+    // refused: nothing recorded, the form stays open for another try
+    await refund();
+    expect(
+      await screen.findByText(/Der Zahlungsanbieter ist gerade nicht/),
+    ).toBeTruthy();
+    expect(document.querySelector('form.sk-form')).not.toBeNull();
+    expect((await database.findOne('order', []))?.refundedTotal).toBe(2_000);
+    expect(refunds).toEqual([2_000, 2_000]);
   });
 
   it('cancels an order and marks a pickup as ready', async () => {

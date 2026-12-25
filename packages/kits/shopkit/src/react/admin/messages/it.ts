@@ -43,6 +43,9 @@ export const it: AdminMessages = {
     OUT_OF_STOCK: 'Scorte insufficienti.',
     PROVIDER_UNAVAILABLE:
       'Il fornitore di pagamento al momento non è raggiungibile. Riprova tra qualche minuto.',
+    // set by the order page, not by the API
+    REFUND_UNKNOWN:
+      'Non è chiaro se il rimborso sia stato eseguito. Controlla presso il fornitore di pagamento e non rimborsare una seconda volta.',
     NO_PAYMENT_SLIP:
       'L’import bancario richiede una polizza di versamento nell’handler del back office (receipts.paymentSlip).',
     INVALID_CAMT: 'Questo non è un file camt.053 o camt.054 valido.',

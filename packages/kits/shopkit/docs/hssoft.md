@@ -310,7 +310,7 @@ The state is kept in `order.metadata.hssoft` – read it with
 
 | State | Meaning | Next |
 |---|---|---|
-| `sending` | A request is running. After 10 minutes without an end it turns `uncertain`. | – |
+| `sending` | A request is running, or the order arrived but storing the result failed (logged with the WaWiAssist order number). After 10 minutes without an end it turns `uncertain`. | – |
 | `synced` | In WaWiAssist: `orderId`, `orderNumber`, `syncedAt`, HS-Soft's `warnings` | – |
 | `retry` | HS-Soft unavailable (or a transient error building the order) | `syncOrders()` tries again after `nextAttemptAt`, up to `maxAttempts`, then `failed` |
 | `failed` | Refused (key, channel, locked date, unmapped article): `error` | Fix it, then `syncOrder(id, { force: true })` |

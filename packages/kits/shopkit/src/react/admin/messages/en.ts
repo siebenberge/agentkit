@@ -42,6 +42,9 @@ export const en: AdminMessages = {
     OUT_OF_STOCK: 'Not enough in stock.',
     PROVIDER_UNAVAILABLE:
       'The payment provider cannot be reached right now. Please try again in a few minutes.',
+    // set by the order page, not by the API
+    REFUND_UNKNOWN:
+      'It is unclear whether the refund went through. Check with the payment provider and do not refund again.',
     NO_PAYMENT_SLIP:
       'The bank import needs a payment slip in the back office handler (receipts.paymentSlip).',
     INVALID_CAMT: 'This is not a valid camt.053 or camt.054 file.',

@@ -144,7 +144,9 @@ period: −CHF 5.00 + CHF 15.00 = CHF 10.00.
 Card subscriptions are charged the difference right away with the saved
 payment method (`PAYMENT_METHOD_REQUIRED` without one). A declined charge
 voids that invoice, keeps the old plan and throws `PAYMENT_FAILED` (or
-`PROVIDER_UNAVAILABLE` when the provider could not be reached). Invoice
+`PROVIDER_UNAVAILABLE` when the provider could not be reached). When the
+answer got lost but the webhook has already marked the invoice paid, the
+plan changes. Invoice
 subscriptions get an invoice for the difference with the usual payment
 term. A difference of zero or less changes the plan without an invoice.
 

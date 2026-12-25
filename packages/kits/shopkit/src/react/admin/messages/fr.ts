@@ -43,6 +43,9 @@ export const fr: AdminMessages = {
     OUT_OF_STOCK: 'Stock insuffisant.',
     PROVIDER_UNAVAILABLE:
       'Le prestataire de paiement est injoignable pour le moment. Merci de réessayer dans quelques minutes.',
+    // set by the order page, not by the API
+    REFUND_UNKNOWN:
+      'Impossible de savoir si le remboursement a été effectué. Vérifie auprès du prestataire de paiement et ne rembourse pas une seconde fois.',
     NO_PAYMENT_SLIP:
       'L’import bancaire nécessite un bulletin de versement dans le handler du back-office (receipts.paymentSlip).',
     INVALID_CAMT: 'Ce n’est pas un fichier camt.053 ou camt.054 valide.',
